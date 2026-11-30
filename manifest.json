@@ -1,10 +1,12 @@
 {
   "manifest_version": 3,
   "name": "InstantScan",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Hover over any QR code to preview its link like Google Lens, then tap the outline to jump straight to it.",
   "permissions": [
-    "storage"
+    "storage",
+    "contextMenus",
+    "favicon"
   ],
   "host_permissions": [
     "<all_urls>"
@@ -26,6 +28,7 @@
         "src/content/scanner.js",
         "src/content/overlay-styles.js",
         "src/content/overlay-ui.js",
+        "src/content/modes.js",
         "src/content/main.js"
       ],
       "run_at": "document_idle",

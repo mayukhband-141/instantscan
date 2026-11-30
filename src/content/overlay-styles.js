@@ -98,9 +98,11 @@
       border-radius: 999px;
       display: grid;
       place-items: center;
+      overflow: hidden;
       background: rgba(138, 180, 248, 0.18);
       color: #8ab4f8;
     }
+    .lens-favicon { width: 15px; height: 15px; border-radius: 3px; display: block; object-fit: contain; }
     .lens-pill.kind-blocked .lens-badge { background: rgba(242, 139, 130, 0.2); color: #f28b82; }
     .lens-pill.kind-caution .lens-badge { background: rgba(253, 214, 99, 0.2); color: #fdd663; }
     .lens-pill.kind-wifi .lens-badge,
@@ -119,16 +121,23 @@
     .lens-host { color: #ffffff; font-weight: 600; }
     .lens-path { color: #bdc1c6; font-weight: 400; }
     .lens-status { color: #81c995; font-weight: 600; }
-    .lens-warn-tag {
+    .lens-warn-tag, .lens-clean-tag {
       flex: 0 0 auto;
       font-size: 10px;
       font-weight: 700;
       letter-spacing: 0.03em;
       padding: 2px 6px;
       border-radius: 999px;
+    }
+    .lens-warn-tag {
       background: rgba(253, 214, 99, 0.18);
       color: #fdd663;
       border: 1px solid rgba(253, 214, 99, 0.35);
+    }
+    .lens-clean-tag {
+      background: rgba(129, 201, 149, 0.14);
+      color: #81c995;
+      border: 1px solid rgba(129, 201, 149, 0.3);
     }
     .lens-copy-btn {
       flex: 0 0 auto;

@@ -32,9 +32,32 @@
 
   <div class="section">
     <div class="label">Quick Scan</div>
-    <div class="segmented">
-      <button type="button" class="seg-btn" id="btnSpotlight">Spotlight <span class="tool-sub">Alt+Q</span></button>
-      <button type="button" class="seg-btn" id="btnSnip">Snip Area <span class="tool-sub">Alt+S</span></button>
+    <div class="grid-3">
+      <button type="button" class="seg-btn" id="btnSpotlight">Spotlight<span class="tool-sub">Alt+Q</span></button>
+      <button type="button" class="seg-btn" id="btnSnip">Snip<span class="tool-sub">Alt+S</span></button>
+      <button type="button" class="seg-btn" id="btnPaste">Paste QR<span class="tool-sub">Ctrl+V</span></button>
+    </div>
+  </div>
+
+  <div class="section" id="pasteSection" style="display:none;">
+    <div class="label">Clipboard Scan</div>
+    <div id="pasteBody"></div>
+  </div>
+
+  <div class="section">
+    <div class="row-between">
+      <span class="setting-title">Send Tab to Phone (QR)</span>
+      <button type="button" class="mini-btn" id="btnToggleShare">Show QR</button>
+    </div>
+    <div class="qr-gen-panel" id="sharePanel" style="display:none;">
+      <input type="text" class="qr-input" id="qrGenInput" placeholder="Enter URL or text..." maxlength="1500" />
+      <div class="qr-canvas-wrap">
+        <canvas id="qrGenCanvas" width="152" height="152"></canvas>
+      </div>
+      <div class="row-between" style="width:100%;">
+        <button type="button" class="hist-btn" id="btnResetShareUrl" style="flex:1;">Current Tab</button>
+        <button type="button" class="hist-btn primary" id="btnDownloadQr" style="flex:1;">Download PNG</button>
+      </div>
     </div>
   </div>
 
@@ -43,6 +66,13 @@
     <div class="segmented">
       <button type="button" class="seg-btn" id="modeNewTab" data-mode="new_tab">New Tab</button>
       <button type="button" class="seg-btn" id="modeSameTab" data-mode="same_tab">Same Tab</button>
+    </div>
+    <div class="row-between setting-row">
+      <span class="setting-title">Clean tracking params</span>
+      <label class="toggle sm" title="Strip utm_*, fbclid, gclid, etc.">
+        <input type="checkbox" id="cleanTrackingToggle" checked />
+        <span class="slider"></span>
+      </label>
     </div>
   </div>
 
@@ -55,6 +85,11 @@
   </div>
 
   <div class="hint" id="hintLine">Hover to preview · Click outline or Enter to open</div>
+
+  <script src="../vendor/jsQR.js"></script>
+  <script src="../vendor/qr-creator.min.js"></script>
+  <script src="../src/shared/payload.js"></script>
+  <script src="../src/shared/qr-decode.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run unit checks
+        run: node tests/verify.mjs
+      - name: Validate manifest, line limits, and release package
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const m = JSON.parse(fs.readFileSync("manifest.json", "utf8"));
+            const refs = [
+              m.background?.service_worker,
+              m.action?.default_popup,
+              ...Object.values(m.icons || {}),
+              ...Object.values(m.action?.default_icon || {}),
+              ...(m.content_scripts || []).flatMap((c) => c.js || []),
+            ].filter(Boolean);
+            for (const r of refs) {
+              if (!fs.existsSync(r)) throw new Error("Missing manifest reference: " + r);
+            }
+            const walk = (dir) => {
+              for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                if ([".git", "vendor", "dist", "node_modules"].includes(entry.name)) continue;
+                const full = path.join(dir, entry.name);
+                if (entry.isDirectory()) walk(full);
+                else if (/\.(js|mjs|html|css|json)$/i.test(entry.name)) {
+                  const lines = fs.readFileSync(full, "utf8").split(/\r?\n/).length;
+                  if (lines > 500) throw new Error(`${full} exceeds 500 lines (${lines})`);
+                }
+              }
+            };
+            walk(".");
+            console.log("Manifest & <=500 line checks passed");
+          '
+          node scripts/package.mjs

@@ -13,6 +13,17 @@ assert.equal(httpsRes.host, 'example.com');
 assert.equal(httpsRes.path, '/a/b?x=1#h');
 assert.deepEqual(httpsRes.warnings, []);
 assert.equal(httpsRes.isShortener, false);
+assert.equal(httpsRes.wasCleaned, false);
+
+// Tracking parameter stripping preserves functional params
+const tracked = classifyPayload('https://shop.example.com/item?id=42&utm_source=qr&utm_medium=flyer&fbclid=abc123&gclid=xyz');
+assert.equal(tracked.url, 'https://shop.example.com/item?id=42');
+assert.equal(tracked.wasCleaned, true);
+assert.equal(tracked.cleanedCount, 4);
+
+const uncleaned = classifyPayload('https://shop.example.com/item?id=42&utm_source=qr', { cleanTracking: false });
+assert.equal(uncleaned.url, 'https://shop.example.com/item?id=42&utm_source=qr');
+assert.equal(uncleaned.wasCleaned, false);
 
 assert.equal(classifyPayload('http://localhost:3000').warnings.length, 0);
 assert.equal(classifyPayload('www.github.com/trending').url, 'https://www.github.com/trending');

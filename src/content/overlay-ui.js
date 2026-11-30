@@ -7,6 +7,7 @@
   const LAUNCH_ANIM_MS = 115;
 
   const shortUrlMemo = new Map();
+  const faviconMemo = new Map();
   let ui = null;
   let toastTimer = null;
 
@@ -30,6 +31,10 @@
     warnTag.className = 'lens-warn-tag';
     warnTag.style.display = 'none';
 
+    const cleanTag = document.createElement('span');
+    cleanTag.className = 'lens-clean-tag';
+    cleanTag.style.display = 'none';
+
     const copyBtn = document.createElement('button');
     copyBtn.type = 'button';
     copyBtn.className = 'lens-copy-btn';
@@ -41,8 +46,8 @@
     launchIcon.className = 'lens-launch-icon';
     launchIcon.innerHTML = ICONS.launch;
 
-    pill.append(badge, textWrap, warnTag, copyBtn, launchIcon);
-    return { pill, badge, textWrap, hostSpan, pathSpan, warnTag, copyBtn, launchIcon };
+    pill.append(badge, textWrap, cleanTag, warnTag, copyBtn, launchIcon);
+    return { pill, badge, textWrap, hostSpan, pathSpan, cleanTag, warnTag, copyBtn, launchIcon };
   }
 
   function createOverlayOutline() {
@@ -220,6 +225,42 @@
     } catch (_) {}
   }
 
+  function maybeAttachFavicon(refs, url) {
+    let origin;
+    try {
+      const u = new URL(url);
+      if (u.protocol !== 'https:') return;
+      origin = u.origin;
+    } catch (_) {
+      return;
+    }
+    const setIcon = (dataUrl) => {
+      if (!refs.badge.isConnected || refs.pill.dataset.favOrigin !== origin) return;
+      const img = document.createElement('img');
+      img.className = 'lens-favicon';
+      img.alt = '';
+      img.onload = () => {
+        if (refs.badge.isConnected && refs.pill.dataset.favOrigin === origin) {
+          refs.badge.textContent = '';
+          refs.badge.appendChild(img);
+        }
+      };
+      img.src = dataUrl;
+    };
+    refs.pill.dataset.favOrigin = origin;
+    if (faviconMemo.has(origin)) {
+      const cached = faviconMemo.get(origin);
+      if (cached) setIcon(cached);
+      return;
+    }
+    safeSendMessage({ type: 'GET_FAVICON', url }, (res) => {
+      const val = res && res.ok && res.dataUrl ? res.dataUrl : null;
+      if (faviconMemo.size > 100) faviconMemo.clear();
+      faviconMemo.set(origin, val);
+      if (val) setIcon(val);
+    });
+  }
+
   function applyPayloadToPill(refs, payload) {
     const resolved = payload.resolvedShort;
     const effectiveBlocked = payload.kind === 'blocked' || (resolved && resolved.blocked);
@@ -227,6 +268,7 @@
     const hasCaution = !effectiveBlocked && warnings.length > 0;
 
     refs.pill.className = 'lens-pill';
+    refs.pill.dataset.favOrigin = '';
     refs.hostSpan.classList.remove('lens-status');
 
     if (effectiveBlocked) {
@@ -235,6 +277,7 @@
       refs.hostSpan.textContent = resolved && resolved.blocked ? 'Blocked redirect: ' : 'Blocked: ';
       refs.pathSpan.textContent = payload.raw;
       refs.pill.title = 'Unsafe URI scheme blocked';
+      refs.cleanTag.style.display = 'none';
       refs.warnTag.style.display = 'none';
       refs.launchIcon.style.display = 'none';
       return;
@@ -247,11 +290,15 @@
         refs.hostSpan.textContent = `${payload.host} → ${resolved.finalHost}`;
         refs.pathSpan.textContent = resolved.finalPath || '';
         refs.pill.title = `${payload.url} → ${resolved.finalUrl} — Click to open`;
+        if (!hasCaution) maybeAttachFavicon(refs, resolved.finalUrl || payload.url);
       } else {
         refs.hostSpan.textContent = payload.host;
         refs.pathSpan.textContent = payload.path;
-        refs.pill.title = `${payload.url} — Click to open`;
+        refs.pill.title = `${payload.url} — Click to open${payload.wasCleaned ? ` (cleaned ${payload.cleanedCount} tracker${payload.cleanedCount === 1 ? '' : 's'})` : ''}`;
+        if (!hasCaution) maybeAttachFavicon(refs, payload.url);
       }
+      refs.cleanTag.textContent = payload.wasCleaned ? 'CLEAN' : '';
+      refs.cleanTag.style.display = payload.wasCleaned ? 'inline-block' : 'none';
       const labelMap = { punycode: 'IDN', ip_address: 'IP', insecure_http: 'HTTP' };
       refs.warnTag.textContent = hasCaution ? labelMap[warnings[0]] || 'WARN' : '';
       refs.warnTag.style.display = hasCaution ? 'inline-block' : 'none';
@@ -259,6 +306,7 @@
       return;
     }
 
+    refs.cleanTag.style.display = 'none';
     refs.warnTag.style.display = 'none';
     const meta = {
       wifi: ['kind-wifi', ICONS.wifi, 'Click to copy Wi-Fi password', 'none'],

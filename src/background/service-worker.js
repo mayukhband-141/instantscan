@@ -7,7 +7,8 @@ const { decodeQRsAsync, scanViewportGrid } = self.InstantScanDecode;
 
 const DEFAULT_SETTINGS = {
   enabled: true,
-  openMode: 'new_tab', // 'new_tab' | 'same_tab'
+  openMode: 'new_tab',
+  cleanTracking: true,
   disabledHosts: [],
   history: [],
 };
@@ -15,17 +16,36 @@ const DEFAULT_SETTINGS = {
 const MAX_HISTORY = 10;
 const SHORT_CACHE_TTL_MS = 10 * 60 * 1000;
 const shortUrlCache = new Map();
+const faviconCache = new Map();
+
+function registerContextMenu() {
+  if (!chrome.contextMenus) return;
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({
+      id: 'instantscan-image',
+      title: 'Scan QR code in image',
+      contexts: ['image'],
+    });
+  });
+}
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.storage.local.get(DEFAULT_SETTINGS, (items) => {
     chrome.storage.local.set({
       enabled: typeof items.enabled === 'boolean' ? items.enabled : true,
       openMode: items.openMode === 'same_tab' ? 'same_tab' : 'new_tab',
+      cleanTracking: items.cleanTracking !== false,
       disabledHosts: Array.isArray(items.disabledHosts) ? items.disabledHosts : [],
       history: Array.isArray(items.history) ? items.history : [],
     });
   });
+  registerContextMenu();
 });
+
+async function getCleanSetting() {
+  const res = await chrome.storage.local.get({ cleanTracking: true });
+  return res.cleanTracking !== false;
+}
 
 async function appendScanHistory(payload) {
   if (!payload || !payload.raw || payload.kind === 'empty') return;
@@ -41,13 +61,14 @@ async function appendScanHistory(payload) {
   const prev = Array.isArray(stored.history) ? stored.history : [];
   const next = [entry, ...prev.filter((item) => item && item.raw !== entry.raw)].slice(0, MAX_HISTORY);
 
-  await chrome.storage.local.set({
-    lastScan: entry,
-    history: next,
-  });
+  await chrome.storage.local.set({ lastScan: entry, history: next });
 }
 
 async function fetchImageBlob(url) {
+  if (/^data:/i.test(url)) {
+    const res = await fetch(url);
+    return res.blob();
+  }
   let res;
   try {
     res = await fetch(url, { credentials: 'include' });
@@ -61,7 +82,7 @@ async function fetchImageBlob(url) {
 
 async function handleScanImageUrl(msg) {
   const url = String(msg.url || '');
-  if (!/^https?:\/\//i.test(url)) return { ok: false, error: 'unsupported_scheme' };
+  if (!/^(https?:|data:image\/)/i.test(url)) return { ok: false, error: 'unsupported_scheme' };
 
   const blob = await fetchImageBlob(url);
   const mime = (blob.type || '').toLowerCase();
@@ -102,22 +123,17 @@ async function handleScanVisibleTab(msg, sender) {
     const sy = Math.max(0, Math.floor(rect.top * dpr));
     const ex = Math.min(bitmap.width, Math.ceil((rect.left + rect.width) * dpr));
     const ey = Math.min(bitmap.height, Math.ceil((rect.top + rect.height) * dpr));
-    const sw = ex - sx;
-    const sh = ey - sy;
+    const sw = ex - sx, sh = ey - sy;
     if (sw < 16 || sh < 16) return { ok: false, error: 'out_of_viewport' };
 
     const cropCanvas = new OffscreenCanvas(sw, sh);
-    const cropCtx = cropCanvas.getContext('2d', { willReadFrequently: true });
-    cropCtx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, sw, sh);
+    cropCanvas.getContext('2d', { willReadFrequently: true }).drawImage(bitmap, sx, sy, sw, sh, 0, 0, sw, sh);
 
-    const cursorCropX = typeof msg.cursorX === 'number' ? msg.cursorX * dpr - sx : undefined;
-    const cursorCropY = typeof msg.cursorY === 'number' ? msg.cursorY * dpr - sy : undefined;
     const qrs = await decodeQRsAsync(cropCanvas, sw, sh, {
-      cursorX: cursorCropX,
-      cursorY: cursorCropY,
+      cursorX: typeof msg.cursorX === 'number' ? msg.cursorX * dpr - sx : undefined,
+      cursorY: typeof msg.cursorY === 'number' ? msg.cursorY * dpr - sy : undefined,
       mayHaveAlpha: false,
     });
-
     return { ok: true, viewportOffset: { x: sx / dpr, y: sy / dpr }, dpr, qrs };
   } finally {
     bitmap.close();
@@ -131,8 +147,7 @@ async function handleScanViewportAll(msg, sender) {
     const qrs = await scanViewportGrid(bitmap, bitmap.width, bitmap.height);
     const scalePt = (p) => ({ x: p.x / dpr, y: p.y / dpr });
     return {
-      ok: true,
-      dpr,
+      ok: true, dpr,
       qrs: qrs.map((q) => ({
         data: q.data,
         corners: {
@@ -152,33 +167,16 @@ async function resolveFinalHttpUrl(url) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 2500);
   try {
-    let res = await fetch(url, {
-      method: 'HEAD',
-      redirect: 'follow',
-      credentials: 'omit',
-      signal: controller.signal,
-    });
+    let res = await fetch(url, { method: 'HEAD', redirect: 'follow', credentials: 'omit', signal: controller.signal });
     if (res.status === 405 || res.status === 501) {
-      res = await fetch(url, {
-        method: 'GET',
-        redirect: 'follow',
-        credentials: 'omit',
-        signal: controller.signal,
-      });
+      res = await fetch(url, { method: 'GET', redirect: 'follow', credentials: 'omit', signal: controller.signal });
     }
     const finalUrl = res.url || url;
-    if (res.body && typeof res.body.cancel === 'function') {
-      res.body.cancel().catch(() => {});
-    }
+    if (res.body && typeof res.body.cancel === 'function') res.body.cancel().catch(() => {});
     return { finalUrl, blocked: false };
   } catch (err) {
     try {
-      const probe = await fetch(url, {
-        method: 'HEAD',
-        redirect: 'manual',
-        credentials: 'omit',
-        signal: controller.signal,
-      });
+      const probe = await fetch(url, { method: 'HEAD', redirect: 'manual', credentials: 'omit', signal: controller.signal });
       if (probe.type === 'opaqueredirect') return { finalUrl: url, blocked: true };
     } catch (_) {}
     throw err;
@@ -188,15 +186,16 @@ async function resolveFinalHttpUrl(url) {
 }
 
 async function handleResolveShortUrl(msg) {
-  const startRaw = String(msg.url || '').trim();
-  const initial = classifyPayload(startRaw);
+  const cleanTracking = await getCleanSetting();
+  const initial = classifyPayload(String(msg.url || '').trim(), { cleanTracking });
   if (initial.kind !== 'url' || !initial.url) return { ok: false, error: 'invalid_url' };
 
-  const cached = shortUrlCache.get(initial.url);
+  const cacheKey = `${cleanTracking ? '1' : '0'}|${initial.url}`;
+  const cached = shortUrlCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < SHORT_CACHE_TTL_MS) return cached.data;
 
   const { finalUrl, blocked } = await resolveFinalHttpUrl(initial.url);
-  const finalPayload = classifyPayload(finalUrl);
+  const finalPayload = classifyPayload(finalUrl, { cleanTracking });
   const result = {
     ok: true,
     changed: blocked || finalUrl !== initial.url,
@@ -208,12 +207,43 @@ async function handleResolveShortUrl(msg) {
   };
 
   if (shortUrlCache.size >= 100) shortUrlCache.clear();
-  shortUrlCache.set(initial.url, { ts: Date.now(), data: result });
+  shortUrlCache.set(cacheKey, { ts: Date.now(), data: result });
   return result;
 }
 
+async function handleGetFavicon(msg) {
+  const urlStr = String(msg.url || '');
+  let origin;
+  try {
+    const u = new URL(urlStr);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return { ok: false };
+    origin = u.origin;
+  } catch (_) {
+    return { ok: false };
+  }
+
+  if (faviconCache.has(origin)) return faviconCache.get(origin);
+  const favUrl = `${chrome.runtime.getURL('/_favicon/')}?pageUrl=${encodeURIComponent(origin)}&size=32`;
+  try {
+    const res = await fetch(favUrl);
+    if (!res.ok) return { ok: false };
+    const buf = new Uint8Array(await res.arrayBuffer());
+    if (buf.length < 20) return { ok: false };
+    let bin = '';
+    for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+    const dataUrl = `data:image/png;base64,${btoa(bin)}`;
+    const out = { ok: true, dataUrl };
+    if (faviconCache.size >= 100) faviconCache.clear();
+    faviconCache.set(origin, out);
+    return out;
+  } catch (_) {
+    return { ok: false };
+  }
+}
+
 async function handleOpenLink(msg, sender) {
-  const payload = classifyPayload(msg.raw);
+  const cleanTracking = await getCleanSetting();
+  const payload = classifyPayload(msg.raw, { cleanTracking });
   if (payload.kind !== 'url' || !payload.url) return { ok: false, error: 'not_navigable_url' };
 
   await appendScanHistory(payload);
@@ -232,6 +262,53 @@ async function handleOpenLink(msg, sender) {
   return { ok: true, mode: 'new_tab' };
 }
 
+if (chrome.contextMenus) {
+  chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+    if (info.menuItemId !== 'instantscan-image' || !info.srcUrl || !tab || typeof tab.id !== 'number') return;
+    const sendToTab = async (payload) => {
+      try {
+        await chrome.tabs.sendMessage(tab.id, payload, typeof info.frameId === 'number' ? { frameId: info.frameId } : undefined);
+        return true;
+      } catch (_) {
+        try {
+          await chrome.tabs.sendMessage(tab.id, payload);
+          return true;
+        } catch (__) {
+          return false;
+        }
+      }
+    };
+
+    try {
+      const res = await handleScanImageUrl({ url: info.srcUrl });
+      if (res && res.ok && res.isSvg && res.svgText) {
+        await sendToTab({ type: 'SHOW_CONTEXT_SVG', svgText: res.svgText, srcUrl: info.srcUrl });
+        return;
+      }
+      if (res && res.ok && Array.isArray(res.qrs) && res.qrs.length > 0) {
+        const shown = await sendToTab({
+          type: 'SHOW_CONTEXT_RESULT',
+          qrs: res.qrs,
+          width: res.width,
+          height: res.height,
+          srcUrl: info.srcUrl,
+        });
+        if (!shown) {
+          const cleanTracking = await getCleanSetting();
+          const p = classifyPayload(res.qrs[0].data, { cleanTracking });
+          await appendScanHistory(p);
+          if (p.kind === 'url' && p.url) {
+            await chrome.tabs.create({ url: p.url, active: true, openerTabId: tab.id });
+          }
+        }
+        return;
+      }
+    } catch (_) {}
+
+    await sendToTab({ type: 'SHOW_CONTEXT_EMPTY' });
+  });
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || typeof msg.type !== 'string') return false;
 
@@ -240,6 +317,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     SCAN_VISIBLE_TAB: () => handleScanVisibleTab(msg, sender),
     SCAN_VIEWPORT_ALL: () => handleScanViewportAll(msg, sender),
     RESOLVE_SHORT_URL: () => handleResolveShortUrl(msg),
+    GET_FAVICON: () => handleGetFavicon(msg),
     OPEN_QR_LINK: () => handleOpenLink(msg, sender),
   };
 
@@ -251,13 +329,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   if (msg.type === 'RECORD_SCAN') {
-    const payload = classifyPayload(msg.raw);
-    if (!payload.raw) {
-      sendResponse({ ok: false });
-      return false;
-    }
-    appendScanHistory(payload)
-      .then(() => sendResponse({ ok: true }))
+    getCleanSetting()
+      .then((cleanTracking) => {
+        const payload = classifyPayload(msg.raw, { cleanTracking });
+        if (!payload.raw) return false;
+        return appendScanHistory(payload).then(() => true);
+      })
+      .then((ok) => sendResponse({ ok }))
       .catch(() => sendResponse({ ok: false }));
     return true;
   }

@@ -179,6 +179,10 @@
     });
   }
 
+  function classifyCurrent(raw) {
+    return classifyPayload(raw, { cleanTracking: root.__instantScanCleanTracking !== false });
+  }
+
   function toViewportFixedQRs(qrs, dpr, ox, oy) {
     const scale = dpr || 1;
     const scrollX = window.scrollX;
@@ -188,7 +192,7 @@
       scrollXAtCapture: scrollX,
       scrollYAtCapture: scrollY,
       data: q.data,
-      payload: classifyPayload(q.data),
+      payload: classifyCurrent(q.data),
       corners: {
         topLeft: { x: ox + q.corners.topLeft.x / scale, y: oy + q.corners.topLeft.y / scale },
         topRight: { x: ox + q.corners.topRight.x / scale, y: oy + q.corners.topRight.y / scale },
@@ -202,7 +206,7 @@
     return qrs.map((q) => ({
       mode: mode || 'media',
       data: q.data,
-      payload: classifyPayload(q.data),
+      payload: classifyCurrent(q.data),
       corners: q.corners,
     }));
   }
@@ -475,5 +479,8 @@
     findCandidatesAt,
     scanCandidate,
     toViewportFixedQRs,
+    enrichQRs,
+    loadSvgStringToImage,
+    makeCanvas,
   };
 })(typeof self !== 'undefined' ? self : globalThis);
