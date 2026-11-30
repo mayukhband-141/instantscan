@@ -1,0 +1,50 @@
+{
+  "manifest_version": 3,
+  "name": "InstantScan",
+  "version": "1.0.0",
+  "description": "Hover over any QR code to preview its link like Google Lens, then tap the outline to jump straight to it.",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "src/background/service-worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>",
+        "file:///*"
+      ],
+      "js": [
+        "vendor/jsQR.js",
+        "src/shared/payload.js",
+        "src/shared/qr-decode.js",
+        "src/content/geometry.js",
+        "src/content/scanner.js",
+        "src/content/overlay-styles.js",
+        "src/content/overlay-ui.js",
+        "src/content/main.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true,
+      "match_about_blank": true
+    }
+  ],
+  "action": {
+    "default_title": "InstantScan",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

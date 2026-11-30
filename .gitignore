@@ -1,0 +1,49 @@
+# Dependencies & build artifacts
+node_modules/
+package-lock.json
+dist/
+build/
+out/
+*.tgz
+*.zip
+
+# Extension signing keys & packed bundles (NEVER commit .pem!)
+*.pem
+*.crx
+*.xpi
+
+# Secrets & environment files
+.env
+.env.*
+!.env.example
+*.key
+*.secret
+*.cert
+secrets/
+credentials*.json
+
+# Test profiles, logs & temporary artifacts
+tmp/
+.tmp/
+temp/
+*-profile/
+coverage/
+playwright-report/
+test-results/
+*.log
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Python local tooling
+__pycache__/
+*.py[cod]
+.venv/
+venv/

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>InstantScan</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="hdr">
+    <div class="brand">
+      <span class="brand-dot">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/>
+          <rect x="8" y="8" width="8" height="8" rx="1"/>
+        </svg>
+      </span>
+      <span>InstantScan</span>
+    </div>
+    <label class="toggle" title="Enable hover QR detection">
+      <input type="checkbox" id="enabledToggle" checked />
+      <span class="slider"></span>
+    </label>
+  </div>
+
+  <div class="section" id="siteSection" style="display:none;">
+    <div class="row-between">
+      <span class="site-host" id="siteHost"></span>
+      <button type="button" class="mini-btn" id="siteMuteBtn">Active</button>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="label">Quick Scan</div>
+    <div class="segmented">
+      <button type="button" class="seg-btn" id="btnSpotlight">Spotlight <span class="tool-sub">Alt+Q</span></button>
+      <button type="button" class="seg-btn" id="btnSnip">Snip Area <span class="tool-sub">Alt+S</span></button>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="label">On Tap / Click</div>
+    <div class="segmented">
+      <button type="button" class="seg-btn" id="modeNewTab" data-mode="new_tab">New Tab</button>
+      <button type="button" class="seg-btn" id="modeSameTab" data-mode="same_tab">Same Tab</button>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="row-between" style="margin-bottom:7px;">
+      <div class="label" style="margin-bottom:0;">Recent Scans</div>
+      <button type="button" class="clear-btn" id="clearHistoryBtn" style="display:none;">Clear</button>
+    </div>
+    <div id="historyBody" class="empty">Hover any QR code on a page</div>
+  </div>
+
+  <div class="hint" id="hintLine">Hover to preview · Click outline or Enter to open</div>
+  <script src="popup.js"></script>
+</body>
+</html>
