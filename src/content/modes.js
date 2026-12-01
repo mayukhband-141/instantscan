@@ -7,7 +7,7 @@
   const { safeSendMessage, toViewportFixedQRs, enrichQRs, loadSvgStringToImage, makeCanvas } = root.InstantScanScanner || {};
   const {
     ensureUI, getUI, createPillDOM, createOverlayOutline, showToast,
-    withCleanScreenshot, copyPayloadValue, applyPayloadToPill, maybeResolveShortener, activatePayload,
+    withCleanScreenshot, copyPayloadValue, applyPayloadToPill, maybeResolveShortener, maybeAnalyzeSecurity, activatePayload, openHeadlessPayload,
   } = root.InstantScanUI || {};
 
   function createModesController(hooks) {
@@ -70,9 +70,19 @@
         refs.pill.addEventListener('click', onTap);
         refs.pill.addEventListener('auxclick', (e) => { if (e.button === 1) onTap(e); });
         refs.copyBtn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); copyPayloadValue(qr.payload, refs); });
-        maybeResolveShortener(qr.payload, () => {
-          if (spotlightActive && refs.pill.isConnected) applyPayloadToPill(refs, qr.payload);
+        refs.headlessBtn.addEventListener('click', (e) => {
+          e.preventDefault(); e.stopPropagation();
+          openHeadlessPayload(qr.payload, e.button === 1 || e.ctrlKey || e.metaKey, itemWrap, closeSpotlight);
         });
+        refs.copyBtn.addEventListener('mouseenter', () => { refs.hcAction.textContent = 'Copy link to clipboard'; });
+        refs.headlessBtn.addEventListener('mouseenter', () => { refs.hcAction.textContent = 'Open with Headless Browser (isolated sandbox)'; });
+        refs.pill.addEventListener('mouseleave', () => { refs.hcAction.textContent = refs.pill.dataset.defaultHint || 'Full Link Preview'; });
+        const refreshSpot = () => { if (spotlightActive && refs.pill.isConnected) applyPayloadToPill(refs, qr.payload); };
+        maybeResolveShortener(qr.payload, () => {
+          refreshSpot();
+          if (maybeAnalyzeSecurity) maybeAnalyzeSecurity(qr.payload, refreshSpot);
+        });
+        if (maybeAnalyzeSecurity) maybeAnalyzeSecurity(qr.payload, refreshSpot);
       }
       inst.spotlight.classList.add('active');
     }

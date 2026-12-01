@@ -8,8 +8,9 @@
   const { cornersBounds } = window.InstantScanDecode || {};
   const { cornersToPointsAttr, buildCornerBracketsPath, pointInCorners, positionPillNearBox, computeViewportCorners } = window.InstantScanGeometry || {};
   const { QR_HIT_MARGIN_PX, findCandidatesAt, scanCandidate } = window.InstantScanScanner || {};
-  const { ensureUI, getUI, showToast, withCleanScreenshot, copyPayloadValue, applyPayloadToPill, maybeResolveShortener, activatePayload } = window.InstantScanUI || {};
+  const { ensureUI, getUI, showToast, withCleanScreenshot, copyPayloadValue, applyPayloadToPill, maybeResolveShortener, maybeAnalyzeSecurity, activatePayload, openHeadlessPayload } = window.InstantScanUI || {};
   const { createModesController } = window.InstantScanModes || {};
+  const linkHover = window.InstantScanLinkHover || null;
 
   if (!classifyPayload || !cornersBounds || !findCandidatesAt || !ensureUI || !createModesController) return;
 
@@ -17,8 +18,10 @@
   const HIDE_GRACE_MS = 170;
   const IS_TOP_FRAME = window === window.top;
 
-  let settings = { enabled: true, openMode: 'new_tab', cleanTracking: true, disabledHosts: [] };
+  let settings = { enabled: true, openMode: 'new_tab', cleanTracking: true, securityCheck: true, inspectLinks: true, disabledHosts: [] };
   window.__instantScanCleanTracking = true;
+  window.__instantScanSecurityCheck = true;
+  window.__instantScanInspectLinks = true;
   let scanSeq = 0, hoverTimer = null, hideTimer = null, scrollRaf = null;
   let lastPointer = { x: -9999, y: -9999 };
   let activeState = null;
@@ -37,6 +40,17 @@
       const qr = activeState.qrs[activeState.activeIndex];
       const ui = getUI();
       if (qr && ui) copyPayloadValue(qr.payload, ui.pillRefs);
+    },
+    onHoverHeadless(e) {
+      if (!activeState || activeState.isLaunching) return;
+      const qr = activeState.qrs[activeState.activeIndex];
+      const ui = getUI();
+      if (!qr || qr.payload.kind !== 'url') return;
+      activeState.isLaunching = true;
+      openHeadlessPayload(qr.payload, e && (e.button === 1 || e.ctrlKey || e.metaKey), ui && ui.root, () => {
+        if (activeState) activeState.isLaunching = false;
+        clearOverlay(false);
+      });
     },
     onCloseSpotlight: () => modes.closeSpotlight(),
   };
@@ -66,14 +80,24 @@
       settings.cleanTracking = res.cleanTracking !== false;
       window.__instantScanCleanTracking = settings.cleanTracking;
     }
+    if (res.securityCheck !== undefined) {
+      settings.securityCheck = res.securityCheck !== false;
+      window.__instantScanSecurityCheck = settings.securityCheck;
+    }
+    if (res.inspectLinks !== undefined) {
+      settings.inspectLinks = res.inspectLinks !== false;
+      window.__instantScanInspectLinks = settings.inspectLinks;
+    }
     if (Array.isArray(res.disabledHosts)) settings.disabledHosts = res.disabledHosts.map((h) => String(h).toLowerCase());
-    if (!isSiteEnabled()) clearOverlay(true);
-    else if (activeState) renderActiveOverlay();
+    if (!isSiteEnabled()) {
+      clearOverlay(true);
+      if (linkHover) linkHover.hideLinkOverlay();
+    } else if (activeState) renderActiveOverlay();
   }
 
   if (chrome.runtime?.id) {
     try {
-      chrome.storage.local.get({ enabled: true, openMode: 'new_tab', cleanTracking: true, disabledHosts: [] }, (res) => {
+      chrome.storage.local.get({ enabled: true, openMode: 'new_tab', cleanTracking: true, securityCheck: true, inspectLinks: true, disabledHosts: [] }, (res) => {
         if (!chrome.runtime.lastError && res) applyStorageUpdate(res);
       });
       chrome.storage.onChanged.addListener((changes, area) => {
@@ -82,6 +106,8 @@
           enabled: changes.enabled ? changes.enabled.newValue : undefined,
           openMode: changes.openMode ? changes.openMode.newValue : undefined,
           cleanTracking: changes.cleanTracking ? changes.cleanTracking.newValue : undefined,
+          securityCheck: changes.securityCheck ? changes.securityCheck.newValue : undefined,
+          inspectLinks: changes.inspectLinks ? changes.inspectLinks.newValue : undefined,
           disabledHosts: changes.disabledHosts ? changes.disabledHosts.newValue : undefined,
         });
       });
@@ -131,6 +157,7 @@
   }
 
   function renderActiveOverlay() {
+    if (linkHover) linkHover.hideLinkOverlay();
     if (!activeState || (activeState.el && !activeState.el.isConnected)) { clearOverlay(true); return; }
     const qr = activeState.qrs[activeState.activeIndex];
     if (!qr) { clearOverlay(true); return; }
@@ -156,12 +183,17 @@
       inst.root.classList.add('hint-only');
     } else {
       inst.root.classList.remove('hint-only');
-      maybeResolveShortener(qr.payload, () => {
+      const refreshOverlay = () => {
         if (activeState && activeState.qrs[activeState.activeIndex] === qr && getUI()) {
           applyPayloadToPill(inst.pillRefs, qr.payload);
           activeState.pillBox = positionPillNearBox(inst.pillRefs.pill, cornersBounds(activeState.viewportCorners));
         }
+      };
+      maybeResolveShortener(qr.payload, () => {
+        refreshOverlay();
+        if (maybeAnalyzeSecurity) maybeAnalyzeSecurity(qr.payload, refreshOverlay);
       });
+      if (maybeAnalyzeSecurity) maybeAnalyzeSecurity(qr.payload, refreshOverlay);
     }
     activeState.pillBox = positionPillNearBox(inst.pillRefs.pill, box);
     inst.root.classList.add('visible');
@@ -172,6 +204,11 @@
     if (pointInCorners(x, y, activeState.viewportCorners, 18)) return true;
     const pb = activeState.pillBox;
     if (pb && !activeState.isHintOnly) {
+      const ui = getUI();
+      if (ui && ui.pillRefs && ui.pillRefs.hoverCard) {
+        const hc = ui.pillRefs.hoverCard.getBoundingClientRect();
+        if (hc.width > 0 && x >= hc.left - 8 && x <= hc.right + 8 && y >= hc.top - 8 && y <= hc.bottom + 8) return true;
+      }
       if (x >= pb.minX - 12 && x <= pb.maxX + 12 && y >= pb.minY - 12 && y <= pb.maxY + 12) return true;
       const qb = cornersBounds(activeState.viewportCorners);
       const bMinX = Math.min(qb.minX, pb.minX) - 10, bMaxX = Math.max(qb.maxX, pb.maxX) + 10;
@@ -233,6 +270,7 @@
       if (isPointerInActiveZone(e.clientX, e.clientY)) { cancelHide(); return; }
       scheduleHide();
     }
+    if (linkHover) linkHover.handlePointerMove(e, Boolean(activeState));
     const seq = ++scanSeq;
     clearTimeout(hoverTimer);
     hoverTimer = setTimeout(() => processHoverAt(e.clientX, e.clientY, seq), HOVER_DEBOUNCE_MS);

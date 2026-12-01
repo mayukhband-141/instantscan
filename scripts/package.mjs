@@ -10,7 +10,7 @@ fs.mkdirSync(distDir, { recursive: true });
 const outZip = path.join(distDir, `instantscan-v${manifest.version}.zip`);
 if (fs.existsSync(outZip)) fs.unlinkSync(outZip);
 
-const entries = ['manifest.json', 'icons', 'popup', 'src', 'vendor', 'LICENSE'];
+const entries = ['manifest.json', 'icons', 'popup', 'src', 'vendor', 'viewer', 'LICENSE'];
 
 if (process.platform === 'win32') {
   const paths = entries.map((e) => `'${path.join(root, e)}'`).join(',');

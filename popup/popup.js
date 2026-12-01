@@ -5,6 +5,9 @@ const { decodeQRsAsync } = window.InstantScanDecode;
 
 const enabledToggle = document.getElementById('enabledToggle');
 const cleanTrackingToggle = document.getElementById('cleanTrackingToggle');
+const securityCheckToggle = document.getElementById('securityCheckToggle');
+const inspectLinksToggle = document.getElementById('inspectLinksToggle');
+const headlessEndpointInput = document.getElementById('headlessEndpointInput');
 const siteSection = document.getElementById('siteSection');
 const siteHostEl = document.getElementById('siteHost');
 const siteMuteBtn = document.getElementById('siteMuteBtn');
@@ -85,10 +88,21 @@ function renderHistory(history, lastScan) {
     btns.appendChild(copyBtn);
 
     if (item.kind === 'url' && item.url) {
+      const headlessBtn = document.createElement('button');
+      headlessBtn.type = 'button';
+      headlessBtn.className = 'hist-btn';
+      headlessBtn.textContent = 'Sandbox';
+      headlessBtn.title = `Open with Headless Browser: ${item.url}`;
+      headlessBtn.addEventListener('click', () => {
+        chrome.tabs.create({ url: `${chrome.runtime.getURL('viewer/headless-viewer.html')}?url=${encodeURIComponent(item.url)}`, active: true });
+      });
+      btns.appendChild(headlessBtn);
+
       const openBtn = document.createElement('button');
       openBtn.type = 'button';
       openBtn.className = 'hist-btn primary';
       openBtn.textContent = 'Open';
+      openBtn.title = item.url;
       openBtn.addEventListener('click', () => chrome.tabs.create({ url: item.url, active: true }));
       btns.appendChild(openBtn);
     }
@@ -136,10 +150,21 @@ function showPasteResult(payload) {
   btns.appendChild(copyBtn);
 
   if (payload.kind === 'url' && payload.url) {
+    const headlessBtn = document.createElement('button');
+    headlessBtn.type = 'button';
+    headlessBtn.className = 'hist-btn';
+    headlessBtn.textContent = 'Sandbox';
+    headlessBtn.title = `Open with Headless Browser: ${payload.url}`;
+    headlessBtn.addEventListener('click', () => {
+      chrome.tabs.create({ url: `${chrome.runtime.getURL('viewer/headless-viewer.html')}?url=${encodeURIComponent(payload.url)}`, active: true });
+    });
+    btns.appendChild(headlessBtn);
+
     const openBtn = document.createElement('button');
     openBtn.type = 'button';
     openBtn.className = 'hist-btn primary';
     openBtn.textContent = 'Open';
+    openBtn.title = payload.url;
     openBtn.addEventListener('click', () => chrome.tabs.create({ url: payload.url, active: true }));
     btns.appendChild(openBtn);
   }
@@ -226,11 +251,14 @@ chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
   }
 
   chrome.storage.local.get(
-    { enabled: true, openMode: 'new_tab', cleanTracking: true, disabledHosts: [], history: [], lastScan: null },
+    { enabled: true, openMode: 'new_tab', cleanTracking: true, securityCheck: true, inspectLinks: true, headlessEndpoint: '', disabledHosts: [], history: [], lastScan: null },
     (res) => {
       enabledToggle.checked = res.enabled !== false;
       cleanTracking = res.cleanTracking !== false;
       cleanTrackingToggle.checked = cleanTracking;
+      if (securityCheckToggle) securityCheckToggle.checked = res.securityCheck !== false;
+      if (inspectLinksToggle) inspectLinksToggle.checked = res.inspectLinks !== false;
+      if (headlessEndpointInput) headlessEndpointInput.value = res.headlessEndpoint || '';
       disabledHosts = Array.isArray(res.disabledHosts) ? res.disabledHosts.map((h) => String(h).toLowerCase()) : [];
       renderOpenMode(res.openMode);
       renderSiteState();
@@ -244,6 +272,21 @@ cleanTrackingToggle.addEventListener('change', () => {
   cleanTracking = cleanTrackingToggle.checked;
   chrome.storage.local.set({ cleanTracking });
 });
+if (securityCheckToggle) {
+  securityCheckToggle.addEventListener('change', () => {
+    chrome.storage.local.set({ securityCheck: securityCheckToggle.checked });
+  });
+}
+if (inspectLinksToggle) {
+  inspectLinksToggle.addEventListener('change', () => {
+    chrome.storage.local.set({ inspectLinks: inspectLinksToggle.checked });
+  });
+}
+if (headlessEndpointInput) {
+  headlessEndpointInput.addEventListener('change', () => {
+    chrome.storage.local.set({ headlessEndpoint: headlessEndpointInput.value.trim() });
+  });
+}
 
 siteMuteBtn.addEventListener('click', () => {
   if (!currentHost) return;

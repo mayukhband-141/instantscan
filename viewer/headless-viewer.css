@@ -1,0 +1,122 @@
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  height: 100%;
+  background: #121418;
+  color: #e8eaed;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  font-size: 13px;
+}
+body { display: flex; flex-direction: column; }
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  background: #1a1d23;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  flex-wrap: wrap;
+}
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 600; white-space: nowrap; }
+.verdict-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.verdict-badge.safe { background: rgba(129, 201, 149, 0.18); color: #81c995; border: 1px solid rgba(129, 201, 149, 0.4); }
+.verdict-badge.caution { background: rgba(253, 214, 99, 0.18); color: #fdd663; border: 1px solid rgba(253, 214, 99, 0.4); }
+.verdict-badge.danger { background: rgba(242, 139, 130, 0.2); color: #f28b82; border: 1px solid rgba(242, 139, 130, 0.45); }
+.verdict-badge.pending { background: rgba(138, 180, 248, 0.16); color: #8ab4f8; }
+.url-bar {
+  flex: 1 1 260px;
+  min-width: 180px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #111317;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: #bdc1c6;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.btn {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #242830;
+  color: #e8eaed;
+  padding: 6px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.btn:hover { background: #2e333d; }
+.btn.active { background: rgba(138, 180, 248, 0.2); border-color: #8ab4f8; color: #aecbfa; }
+.btn.warn { border-color: rgba(253, 214, 99, 0.4); color: #fdd663; }
+.layout { flex: 1 1 auto; display: flex; min-height: 0; }
+.sidebar {
+  width: 320px;
+  flex: 0 0 320px;
+  background: #16191e;
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.panel {
+  background: #1d2128;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.panel h2 {
+  margin: 0 0 8px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #9aa0a6;
+}
+.score-row { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.score-num { font-size: 24px; font-weight: 700; color: #ffffff; }
+.score-sub { font-size: 12px; color: #bdc1c6; }
+.meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 11px; }
+.meta-item { background: rgba(255, 255, 255, 0.04); padding: 6px 8px; border-radius: 6px; }
+.meta-item b { display: block; color: #9aa0a6; font-weight: 500; margin-bottom: 2px; }
+.factors { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 5px; }
+.factors li {
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  background: rgba(255, 255, 255, 0.04);
+}
+.factors li.ok { border-left: 3px solid #81c995; }
+.factors li.warn { border-left: 3px solid #fdd663; }
+.factors li.danger { border-left: 3px solid #f28b82; }
+.factors li.info { border-left: 3px solid #8ab4f8; }
+.telemetry { font-size: 11.5px; color: #bdc1c6; line-height: 1.5; }
+.viewport { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; background: #0d0f12; }
+.banner {
+  padding: 6px 12px;
+  font-size: 11.5px;
+  background: rgba(138, 180, 248, 0.1);
+  color: #aecbfa;
+  border-bottom: 1px solid rgba(138, 180, 248, 0.2);
+}
+#sandboxFrame { flex: 1 1 auto; width: 100%; border: none; background: #ffffff; }
+#sourceView, #remoteView {
+  flex: 1 1 auto;
+  margin: 0;
+  padding: 14px;
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: #dadce0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+#remoteView img { max-width: 100%; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.14); }

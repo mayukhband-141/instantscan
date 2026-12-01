@@ -5,6 +5,9 @@ const require = createRequire(import.meta.url);
 globalThis.jsQR = require('../vendor/jsQR.js');
 const { classifyPayload } = require('../src/shared/payload.js');
 const { cornersBounds } = require('../src/shared/qr-decode.js');
+const { scoreUrlWithDL, getRegistrableDomain } = require('../src/shared/url-dl-model.js');
+globalThis.InstantScanDL = { scoreUrlWithDL, getRegistrableDomain };
+const { computeSecurityReport } = require('../src/background/security-analyzer.js');
 
 const httpsRes = classifyPayload('  https://example.com/a/b?x=1#h  ');
 assert.equal(httpsRes.kind, 'url');
@@ -76,5 +79,44 @@ const b = cornersBounds({
   bottomLeft: { x: 5, y: 115 },
 });
 assert.deepEqual(b, { minX: 5, minY: 20, maxX: 110, maxY: 120, width: 105, height: 100 });
+
+// DL URL model & registrable domain checks
+assert.equal(getRegistrableDomain('www.github.com'), 'github.com');
+assert.equal(getRegistrableDomain('portal.bank.co.uk'), 'bank.co.uk');
+
+const safeDl = scoreUrlWithDL('https://github.com/trending');
+assert.ok(safeDl.probability < 0.35, `Expected low risk for github.com, got ${safeDl.probability}`);
+assert.equal(safeDl.label, 'benign');
+
+const phishDl = scoreUrlWithDL('http://paypal-secure-login.verify-account.xyz/auth/signin?id=123');
+assert.ok(phishDl.probability >= 0.65, `Expected high risk for phishing URL, got ${phishDl.probability}`);
+assert.equal(phishDl.label, 'high_risk');
+assert.equal(phishDl.signals.brandImpersonation, true);
+
+const ipExecDl = scoreUrlWithDL('https://198.51.100.42/login/payload.exe');
+assert.ok(ipExecDl.probability >= 0.6, `Expected high risk for IP+exe URL, got ${ipExecDl.probability}`);
+
+// Composite security report (DL + RDAP + DNS + other factors)
+const safeReport = computeSecurityReport({
+  url: 'https://github.com/trending',
+  warnings: [],
+  isShortener: false,
+  dlResult: safeDl,
+  rdap: { available: true, domain: 'github.com', registrar: 'MarkMonitor', ageDays: 5000, statuses: [] },
+  dns: { available: true, resolved: true, nxdomain: false },
+});
+assert.equal(safeReport.verdict, 'safe');
+assert.ok(safeReport.score < 30);
+
+const riskyReport = computeSecurityReport({
+  url: 'http://paypal-secure-login.verify-account.xyz/auth/signin',
+  warnings: ['insecure_http'],
+  isShortener: false,
+  dlResult: phishDl,
+  rdap: { available: true, domain: 'verify-account.xyz', registrar: 'CheapReg', ageDays: 4, statuses: [] },
+  dns: { available: true, resolved: false, nxdomain: true },
+});
+assert.equal(riskyReport.verdict, 'danger');
+assert.ok(riskyReport.score >= 65);
 
 console.log('verify.mjs: all assertions passed');
