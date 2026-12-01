@@ -6,6 +6,9 @@ globalThis.jsQR = require('../vendor/jsQR.js');
 const payloadMod = require('../src/shared/payload.js');
 globalThis.InstantScanPayload = payloadMod;
 const { classifyPayload, isPrivateOrLocalHost } = payloadMod;
+const historyMod = require('../src/shared/history.js');
+globalThis.InstantScanHistory = historyMod;
+const { mergeHistoryEntry, filterHistory, formatRelativeTime, isEntryVisited } = historyMod;
 const { cornersBounds } = require('../src/shared/qr-decode.js');
 const dlMod = require('../src/shared/url-dl-model.js');
 const { scoreUrlWithDL, getRegistrableDomain } = dlMod;
@@ -183,5 +186,31 @@ const riskyReport = computeSecurityReport({
 });
 assert.equal(riskyReport.verdict, 'danger');
 assert.ok(riskyReport.score >= 65);
+
+// Scanned & Visited QR history lifecycle
+const qr1 = classifyPayload('https://example.org/qr-a');
+const qr2 = classifyPayload('https://example.org/qr-b');
+let hist = [];
+({ history: hist } = mergeHistoryEntry(hist, qr1, { visited: false, source: 'hover', now: 1000 }));
+({ history: hist } = mergeHistoryEntry(hist, qr2, { visited: false, source: 'snip', now: 2000 }));
+assert.equal(hist.length, 2);
+assert.equal(filterHistory(hist, 'scanned').length, 2);
+assert.equal(filterHistory(hist, 'visited').length, 0);
+
+({ history: hist } = mergeHistoryEntry(hist, qr1, { visited: true, source: 'popup', now: 3000 }));
+assert.equal(hist[0].raw, qr1.raw);
+assert.equal(hist[0].status, 'visited');
+assert.equal(isEntryVisited(hist[0]), true);
+assert.equal(hist[0].visitCount, 1);
+assert.equal(filterHistory(hist, 'scanned').length, 1);
+assert.equal(filterHistory(hist, 'visited').length, 1);
+
+({ history: hist } = mergeHistoryEntry(hist, qr1, { visited: false, source: 'hover', now: 4000 }));
+assert.equal(hist[0].status, 'visited');
+assert.equal(hist[0].visitedAt, 3000);
+assert.equal(hist[0].scanCount, 2);
+assert.equal(formatRelativeTime(10000, 20000), 'Just now');
+assert.equal(formatRelativeTime(10000, 310000), '5m ago');
+assert.equal(formatRelativeTime(0, 7200000), '2h ago');
 
 console.log('verify.mjs: all assertions passed');

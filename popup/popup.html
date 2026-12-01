@@ -95,8 +95,16 @@
 
   <div class="section">
     <div class="row-between" style="margin-bottom:7px;">
-      <div class="label" style="margin-bottom:0;">Recent Scans</div>
+      <div class="hist-hdr-left">
+        <div class="label" style="margin-bottom:0;">QR History</div>
+        <span class="hist-count-badge" id="historyCount" style="display:none;">0</span>
+      </div>
       <button type="button" class="clear-btn" id="clearHistoryBtn" style="display:none;">Clear</button>
+    </div>
+    <div class="hist-tabs" id="historyTabs" style="display:none;">
+      <button type="button" class="hist-tab active" data-filter="all">All</button>
+      <button type="button" class="hist-tab" data-filter="scanned">Scanned</button>
+      <button type="button" class="hist-tab" data-filter="visited">Visited</button>
     </div>
     <div id="historyBody" class="empty">Hover any QR code on a page</div>
   </div>
@@ -106,7 +114,9 @@
   <script src="../vendor/jsQR.js"></script>
   <script src="../vendor/qr-creator.min.js"></script>
   <script src="../src/shared/payload.js"></script>
+  <script src="../src/shared/history.js"></script>
   <script src="../src/shared/qr-decode.js"></script>
+  <script src="history-ui.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

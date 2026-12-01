@@ -76,6 +76,7 @@ function initViewer() {
   let currentVerdict = 'safe';
   let resolvedLiveUrl = targetUrl;
   let headlessEndpoint = '';
+  const isFromQr = params.get('qr') === '1';
 
   function setActiveTab(tab) {
     tabPreview.classList.toggle('active', tab === 'preview');
@@ -152,6 +153,7 @@ function initViewer() {
         const errText = (res && res.error) || 'Network error';
         telemetryBox.textContent = `Fetch failed: ${errText}`;
         sandboxFrame.srcdoc = buildSandboxErrorDoc(errText);
+        sandboxFrame.classList.add('ready');
         return;
       }
 
@@ -172,6 +174,7 @@ function initViewer() {
           (headerSummary ? `\n${headerSummary}` : '');
         sourceView.textContent = info;
         sandboxFrame.srcdoc = buildSandboxTextDoc(info);
+        sandboxFrame.classList.add('ready');
         return;
       }
 
@@ -190,6 +193,7 @@ function initViewer() {
       } else {
         sandboxFrame.srcdoc = buildSandboxTextDoc(html);
       }
+      sandboxFrame.classList.add('ready');
     });
   }
 
@@ -222,11 +226,23 @@ function initViewer() {
   });
 
   btnOpenLive.addEventListener('click', () => {
-    if (!isHttpUrl(resolvedLiveUrl)) return;
+    if (!isHttpUrl(resolvedLiveUrl) || btnOpenLive.dataset.busy === '1') return;
     if (currentVerdict === 'danger' && !confirm('InstantScan flagged this link as High Risk. Open in a live browser tab anyway?')) {
       return;
     }
-    chrome.tabs.create({ url: resolvedLiveUrl, active: true });
+    btnOpenLive.dataset.busy = '1';
+    btnOpenLive.classList.add('is-loading');
+    const prevTxt = btnOpenLive.textContent;
+    btnOpenLive.textContent = 'Opening…';
+    if (isFromQr) {
+      chrome.runtime.sendMessage({ type: 'RECORD_SCAN', raw: targetUrl, visited: true, source: 'preview' });
+    }
+    setTimeout(() => {
+      btnOpenLive.classList.remove('is-loading');
+      btnOpenLive.textContent = prevTxt;
+      btnOpenLive.dataset.busy = '';
+      chrome.tabs.create({ url: resolvedLiveUrl, active: true });
+    }, 185);
   });
 
   boot();

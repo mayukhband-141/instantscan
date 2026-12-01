@@ -2,6 +2,7 @@
 
 const { classifyPayload } = window.InstantScanPayload;
 const { decodeQRsAsync } = window.InstantScanDecode;
+const { appendUrlActionButtons, renderHistoryView } = window.InstantScanPopupHistory;
 
 const enabledToggle = document.getElementById('enabledToggle');
 const cleanTrackingToggle = document.getElementById('cleanTrackingToggle');
@@ -25,6 +26,8 @@ const btnDownloadQr = document.getElementById('btnDownloadQr');
 const modeNewTab = document.getElementById('modeNewTab');
 const modeSameTab = document.getElementById('modeSameTab');
 const historyBody = document.getElementById('historyBody');
+const historyCount = document.getElementById('historyCount');
+const historyTabs = document.getElementById('historyTabs');
 const clearHistoryBtn = document.getElementById('clearHistoryBtn');
 const hintLine = document.getElementById('hintLine');
 
@@ -32,6 +35,9 @@ let currentHost = '';
 let currentTabUrl = '';
 let disabledHosts = [];
 let cleanTracking = true;
+let currentHistory = [];
+let currentLastScan = null;
+let currentFilter = 'all';
 
 function renderOpenMode(mode) {
   modeNewTab.classList.toggle('active', mode !== 'same_tab');
@@ -58,73 +64,19 @@ function isValidHttpEndpoint(raw) {
   }
 }
 
-function appendUrlActionButtons(btns, url) {
-  const previewBtn = document.createElement('button');
-  previewBtn.type = 'button';
-  previewBtn.className = 'hist-btn';
-  previewBtn.textContent = 'Preview';
-  previewBtn.title = `Open in Isolated Preview: ${url}`;
-  previewBtn.addEventListener('click', () => {
-    chrome.tabs.create({ url: `${chrome.runtime.getURL('viewer/headless-viewer.html')}?url=${encodeURIComponent(url)}`, active: true });
-  });
-  btns.appendChild(previewBtn);
-
-  const openBtn = document.createElement('button');
-  openBtn.type = 'button';
-  openBtn.className = 'hist-btn primary';
-  openBtn.textContent = 'Open';
-  openBtn.title = url;
-  openBtn.addEventListener('click', () => chrome.tabs.create({ url, active: true }));
-  btns.appendChild(openBtn);
+function removeHistoryItem(entry) {
+  const next = currentHistory.filter((it) => it && it.raw !== entry.raw);
+  chrome.storage.local.set({ history: next, lastScan: next[0] || null });
 }
 
 function renderHistory(history, lastScan) {
-  const items = Array.isArray(history) && history.length > 0 ? history : lastScan ? [lastScan] : [];
-  historyBody.textContent = '';
-
-  if (items.length === 0) {
-    historyBody.className = 'empty';
-    historyBody.textContent = 'Hover any QR code on a page';
-    clearHistoryBtn.style.display = 'none';
-    return;
-  }
-
-  historyBody.className = 'history-list';
-  clearHistoryBtn.style.display = 'inline';
-
-  for (const item of items) {
-    if (!item || !item.raw) continue;
-    const row = document.createElement('div');
-    row.className = 'hist-item';
-
-    const txt = document.createElement('div');
-    txt.className = 'hist-text';
-    txt.textContent = item.label || item.raw;
-    txt.title = item.raw;
-
-    const btns = document.createElement('div');
-    btns.className = 'hist-btns';
-
-    const copyBtn = document.createElement('button');
-    copyBtn.type = 'button';
-    copyBtn.className = 'hist-btn';
-    copyBtn.textContent = 'Copy';
-    copyBtn.addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(item.raw);
-        copyBtn.textContent = 'Copied';
-        setTimeout(() => { copyBtn.textContent = 'Copy'; }, 900);
-      } catch (_) {}
-    });
-    btns.appendChild(copyBtn);
-
-    if (item.kind === 'url' && item.url) {
-      appendUrlActionButtons(btns, item.url);
-    }
-
-    row.append(txt, btns);
-    historyBody.appendChild(row);
-  }
+  currentHistory = Array.isArray(history) ? history : [];
+  currentLastScan = lastScan || null;
+  renderHistoryView(
+    { historyBody, historyCount, historyTabs, clearHistoryBtn },
+    { history: currentHistory, lastScan: currentLastScan, filter: currentFilter },
+    removeHistoryItem
+  );
 }
 
 function showPasteMessage(text, isError) {
@@ -142,13 +94,19 @@ function showPasteResult(payload) {
   const card = document.createElement('div');
   card.className = 'paste-card';
 
+  const top = document.createElement('div');
+  top.className = 'paste-top';
   const txt = document.createElement('div');
   txt.className = payload.kind === 'blocked' ? 'paste-err' : 'paste-text';
   txt.textContent = payload.kind === 'blocked' ? `Blocked: ${payload.raw}` : payload.host + (payload.path || '');
   txt.title = payload.url || payload.raw;
+  top.appendChild(txt);
 
-  const btns = document.createElement('div');
-  btns.className = 'hist-btns';
+  const bottom = document.createElement('div');
+  bottom.className = 'hist-bottom';
+  const secBtns = document.createElement('div');
+  secBtns.className = 'hist-btns';
+  const primarySlot = document.createElement('div');
   const copyVal = (payload.structured && (payload.structured.password || payload.structured.secret)) || payload.url || payload.raw;
 
   const copyBtn = document.createElement('button');
@@ -162,13 +120,14 @@ function showPasteResult(payload) {
       setTimeout(() => { copyBtn.textContent = 'Copy'; }, 900);
     } catch (_) {}
   });
-  btns.appendChild(copyBtn);
+  secBtns.appendChild(copyBtn);
 
   if (payload.kind === 'url' && payload.url) {
-    appendUrlActionButtons(btns, payload.url);
+    appendUrlActionButtons(secBtns, primarySlot, payload, card);
   }
 
-  card.append(txt, btns);
+  bottom.append(secBtns, primarySlot);
+  card.append(top, bottom);
   pasteBody.appendChild(card);
 }
 
@@ -182,7 +141,7 @@ async function decodeImageBlob(blob) {
     }
     const payload = classifyPayload(qrs[0].data, { cleanTracking });
     showPasteResult(payload);
-    chrome.runtime.sendMessage({ type: 'RECORD_SCAN', raw: qrs[0].data }, () => {
+    chrome.runtime.sendMessage({ type: 'RECORD_SCAN', raw: qrs[0].data, source: 'paste', visited: false }, () => {
       if (chrome.runtime.lastError) return;
       chrome.storage.local.get({ history: [], lastScan: null }, (s) => renderHistory(s.history, s.lastScan));
     });
@@ -350,6 +309,22 @@ btnDownloadQr.addEventListener('click', () => {
     renderOpenMode(mode);
     chrome.storage.local.set({ openMode: mode });
   });
+});
+
+if (historyTabs) {
+  historyTabs.addEventListener('click', (e) => {
+    const btn = e.target && e.target.closest ? e.target.closest('.hist-tab') : null;
+    if (!btn || !btn.dataset.filter) return;
+    currentFilter = btn.dataset.filter;
+    renderHistory(currentHistory, currentLastScan);
+  });
+}
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local' || (!changes.history && !changes.lastScan)) return;
+  const nextHist = changes.history ? changes.history.newValue : currentHistory;
+  const nextLast = changes.lastScan ? changes.lastScan.newValue : currentLastScan;
+  renderHistory(nextHist, nextLast);
 });
 
 clearHistoryBtn.addEventListener('click', () => {

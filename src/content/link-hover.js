@@ -110,9 +110,13 @@
       const targetUrl = (activePayload.resolvedShort && activePayload.resolvedShort.finalUrl) || activePayload.url;
       if (!targetUrl) return;
       const inNewTab = e.button === 1 || e.ctrlKey || e.metaKey;
-      hideLinkOverlay();
-      if (inNewTab) window.open(targetUrl, '_blank', 'noopener,noreferrer');
-      else window.location.assign(targetUrl);
+      wrap.classList.add('launching');
+      setTimeout(() => {
+        wrap.classList.remove('launching');
+        hideLinkOverlay();
+        if (inNewTab) window.open(targetUrl, '_blank', 'noopener,noreferrer');
+        else window.location.assign(targetUrl);
+      }, 175);
     };
     pillRefs.pill.addEventListener('click', openDirectLink);
     pillRefs.pill.addEventListener('auxclick', (e) => { if (e.button === 1) openDirectLink(e); });

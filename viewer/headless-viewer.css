@@ -55,7 +55,16 @@ body { display: flex; flex-direction: column; }
 }
 .btn:hover { background: #2e333d; }
 .btn.active { background: rgba(138, 180, 248, 0.2); border-color: #8ab4f8; color: #aecbfa; }
-.btn.warn { border-color: rgba(253, 214, 99, 0.4); color: #fdd663; }
+.btn.warn { border-color: rgba(253, 214, 99, 0.4); color: #fdd663; position: relative; overflow: hidden; transition: transform 150ms ease, background 150ms ease; }
+.btn.warn.is-loading { pointer-events: none; background: rgba(253, 214, 99, 0.2); }
+.btn.warn.is-loading::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(253, 214, 99, 0.45), transparent);
+  animation: vSweep 420ms ease-in-out infinite;
+}
+#sandboxFrame { flex: 1 1 auto; width: 100%; border: none; background: #ffffff; opacity: 0; transition: opacity 200ms ease; }
+#sandboxFrame.ready { opacity: 1; }
+@keyframes vSweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 .layout { flex: 1 1 auto; display: flex; min-height: 0; }
 .sidebar {
   width: 320px;
@@ -107,7 +116,6 @@ body { display: flex; flex-direction: column; }
   color: #aecbfa;
   border-bottom: 1px solid rgba(138, 180, 248, 0.2);
 }
-#sandboxFrame { flex: 1 1 auto; width: 100%; border: none; background: #ffffff; }
 #sourceView, #remoteView {
   flex: 1 1 auto;
   margin: 0;

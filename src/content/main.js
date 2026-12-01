@@ -25,6 +25,20 @@
   let scanSeq = 0, hoverTimer = null, hideTimer = null, scrollRaf = null;
   let lastPointer = { x: -9999, y: -9999 };
   let activeState = null;
+  const recordedScans = new Set();
+
+  function recordQRScan(raw, source, visited) {
+    if (!raw || !chrome.runtime?.id) return;
+    const key = `${source || 'qr'}:${raw}`;
+    if (!visited) {
+      if (recordedScans.has(key)) return;
+      if (recordedScans.size > 200) recordedScans.clear();
+      recordedScans.add(key);
+    }
+    try {
+      chrome.runtime.sendMessage({ type: 'RECORD_SCAN', raw, source: source || 'hover', visited: Boolean(visited) });
+    } catch (_) {}
+  }
 
   const uiHandlers = {
     onHoverTap(e) {
@@ -59,6 +73,7 @@
     getUiHandlers: () => uiHandlers,
     clearOverlay,
     isCleanTracking: () => settings.cleanTracking,
+    recordQRScan,
     setActiveState(next) {
       cancelHide();
       lastPointer = { x: -9999, y: -9999 };
@@ -184,6 +199,8 @@
       inst.root.classList.add('hint-only');
     } else {
       inst.root.classList.remove('hint-only');
+      const scanSource = activeState.type === 'snip' ? 'snip' : activeState.type === 'context' ? 'context' : 'hover';
+      recordQRScan(qr.data, scanSource, false);
       const refreshOverlay = () => {
         if (activeState && activeState.qrs[activeState.activeIndex] === qr && getUI()) {
           applyPayloadToPill(inst.pillRefs, qr.payload);

@@ -5,7 +5,7 @@
   const { safeSendMessage } = root.InstantScanScanner || {};
   const { renderSecuritySummary, maybeAnalyzeSecurity } = root.InstantScanSecurityUI || {};
   const SVG_NS = 'http://www.w3.org/2000/svg';
-  const LAUNCH_ANIM_MS = 115;
+  const LAUNCH_ANIM_MS = 185;
 
   const shortUrlMemo = new Map();
   const faviconMemo = new Map();
@@ -356,7 +356,7 @@
       const labelMap = { punycode: 'IDN', ip_address: 'IP', insecure_http: 'HTTP' };
       refs.warnTag.textContent = warnings.length > 0 ? labelMap[warnings[0]] || 'WARN' : '';
       refs.warnTag.style.display = warnings.length > 0 ? 'inline-block' : 'none';
-      refs.launchIcon.style.display = 'grid';
+      refs.launchIcon.style.display = 'inline-flex';
       renderSecuritySummary(refs, payload, false);
       return;
     }
@@ -367,8 +367,8 @@
     const meta = {
       wifi: ['kind-wifi', ICONS.wifi, 'Click to copy Wi-Fi password', 'none'],
       otp: ['kind-otp', ICONS.otp, '2FA secret masked — Click to copy secret', 'none'],
-      vcard: ['kind-vcard', ICONS.vcard, 'Click to save .vcf contact', 'grid'],
-      action: ['kind-url', ICONS.url, `${payload.url} — Click to open`, 'grid'],
+      vcard: ['kind-vcard', ICONS.vcard, 'Click to save .vcf contact', 'inline-flex'],
+      action: ['kind-url', ICONS.url, `${payload.url} — Click to open`, 'inline-flex'],
     }[payload.kind];
 
     if (meta) {
@@ -423,18 +423,19 @@
 
     if (payload.kind === 'wifi' || payload.kind === 'otp' || payload.kind === 'text' || payload.kind === 'empty') {
       if (animTarget) animTarget.classList.add('launching');
+      if (payload.kind !== 'empty') safeSendMessage({ type: 'RECORD_SCAN', raw: payload.raw, visited: true });
       copyPayloadValue(payload, refs);
-      setTimeout(() => { if (animTarget) animTarget.classList.remove('launching'); }, 180);
+      setTimeout(() => { if (animTarget) animTarget.classList.remove('launching'); }, LAUNCH_ANIM_MS);
       return;
     }
 
     if (animTarget) animTarget.classList.add('launching');
     setTimeout(() => {
       if (payload.kind === 'vcard') {
-        safeSendMessage({ type: 'RECORD_SCAN', raw: payload.raw });
+        safeSendMessage({ type: 'RECORD_SCAN', raw: payload.raw, visited: true });
         downloadVCard(payload);
       } else if (payload.kind === 'action' && payload.url) {
-        safeSendMessage({ type: 'RECORD_SCAN', raw: payload.raw });
+        safeSendMessage({ type: 'RECORD_SCAN', raw: payload.raw, visited: true });
         try {
           const a = document.createElement('a');
           a.href = payload.url;

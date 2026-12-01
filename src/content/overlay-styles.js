@@ -86,9 +86,10 @@
       background: rgba(34, 37, 43, 0.98);
       border-color: rgba(138, 180, 248, 0.55);
     }
-    .lens-root.launching .lens-pill, .lens-spot-item.launching .lens-pill {
-      transform: scale(0.96);
+    .lens-root.launching .lens-pill, .lens-spot-item.launching .lens-pill, .lens-link-wrap.launching .lens-pill {
+      transform: scale(0.97);
       border-color: #8ab4f8;
+      box-shadow: 0 8px 28px rgba(138, 180, 248, 0.28);
     }
     .lens-root.hint-only .lens-pill { display: none; }
     .lens-badge {
@@ -241,7 +242,53 @@
     .lens-hc-chip.ok { background: rgba(129, 201, 149, 0.14); color: #81c995; }
     .lens-hc-chip.warn { background: rgba(253, 214, 99, 0.16); color: #fdd663; }
     .lens-hc-chip.danger { background: rgba(242, 139, 130, 0.18); color: #f28b82; }
-    .lens-launch-icon { flex: 0 0 auto; color: #8ab4f8; display: grid; place-items: center; }
+    .lens-launch-icon {
+      position: relative;
+      overflow: hidden;
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #8ab4f8, #669df6);
+      color: #111317;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      box-shadow: 0 2px 8px rgba(138, 180, 248, 0.24);
+      transition: transform 150ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 150ms ease, background 150ms ease;
+    }
+    .lens-pill:hover .lens-launch-icon {
+      transform: translateY(-0.5px);
+      box-shadow: 0 4px 12px rgba(138, 180, 248, 0.38);
+    }
+    .lens-launch-arrow { transition: transform 150ms ease; }
+    .lens-pill:hover .lens-launch-arrow { transform: translate(1px, -1px); }
+    .lens-launch-spin { display: none; }
+    .lens-root.launching .lens-launch-icon,
+    .lens-spot-item.launching .lens-launch-icon,
+    .lens-link-wrap.launching .lens-launch-icon { background: #aecbfa; }
+    .lens-root.launching .lens-launch-icon::after,
+    .lens-spot-item.launching .lens-launch-icon::after,
+    .lens-link-wrap.launching .lens-launch-icon::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.6), transparent);
+      animation: lensSweep 420ms ease-in-out infinite;
+    }
+    .lens-root.launching .lens-launch-arrow,
+    .lens-spot-item.launching .lens-launch-arrow,
+    .lens-link-wrap.launching .lens-launch-arrow { display: none; }
+    .lens-root.launching .lens-launch-spin,
+    .lens-spot-item.launching .lens-launch-spin,
+    .lens-link-wrap.launching .lens-launch-spin {
+      display: block;
+      animation: lensSpin 520ms linear infinite;
+    }
+    @keyframes lensSpin { to { transform: rotate(360deg); } }
+    @keyframes lensSweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
     .lens-spotlight { display: none; }
     .lens-spotlight.active { display: block; }
     .lens-spotlight-backdrop {
@@ -312,7 +359,7 @@
     text: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="17" y1="10" x2="3" y2="10"/><line x1="21" y1="6" x2="3" y2="6"/><line x1="21" y1="14" x2="3" y2="14"/><line x1="17" y1="18" x2="3" y2="18"/></svg>',
     copy: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
     headless: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>',
-    launch: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7"/><path d="M7 7h10v10"/></svg>',
+    launch: '<span>Open</span><svg class="lens-launch-arrow" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7"/><path d="M7 7h10v10"/></svg><svg class="lens-launch-spin" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>',
   };
 
   root.InstantScanStyles = { OVERLAY_CSS, ICONS };

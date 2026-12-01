@@ -45,6 +45,9 @@
       const cleanTracking = hooks.isCleanTracking();
       for (const qr of qrs) {
         qr.payload = classifyPayload(qr.data, { cleanTracking });
+        if (hooks.recordQRScan && qr.payload.kind !== 'empty') {
+          hooks.recordQRScan(qr.data, 'spotlight', false);
+        }
         const itemWrap = document.createElement('div');
         itemWrap.className = 'lens-spot-item';
         const { svg, poly, brackets, hitPoly } = createOverlayOutline();

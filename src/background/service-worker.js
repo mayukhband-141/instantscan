@@ -1,8 +1,9 @@
 'use strict';
 
-importScripts('../../vendor/jsQR.js', '../shared/payload.js', '../shared/qr-decode.js', '../shared/url-dl-model.js', './security-analyzer.js');
+importScripts('../../vendor/jsQR.js', '../shared/payload.js', '../shared/history.js', '../shared/qr-decode.js', '../shared/url-dl-model.js', './security-analyzer.js');
 
 const { classifyPayload } = self.InstantScanPayload;
+const { mergeHistoryEntry, MAX_HISTORY } = self.InstantScanHistory;
 const { decodeQRsAsync, scanViewportGrid } = self.InstantScanDecode;
 const { analyzeUrlSecurity } = self.InstantScanSecurity;
 
@@ -17,7 +18,6 @@ const DEFAULT_SETTINGS = {
   history: [],
 };
 
-const MAX_HISTORY = 10;
 const SHORT_CACHE_TTL_MS = 10 * 60 * 1000;
 const shortUrlCache = new Map();
 const faviconCache = new Map();
@@ -54,21 +54,12 @@ async function getCleanSetting() {
   return res.cleanTracking !== false;
 }
 
-async function appendScanHistory(payload) {
+async function appendScanHistory(payload, opts) {
   if (!payload || !payload.raw || payload.kind === 'empty') return;
-  const entry = {
-    raw: payload.raw,
-    url: payload.url || null,
-    kind: payload.kind,
-    label: payload.kind === 'url' ? payload.host + (payload.path || '') : payload.host || payload.raw,
-    timestamp: Date.now(),
-  };
-
   const stored = await chrome.storage.local.get({ history: [] });
-  const prev = Array.isArray(stored.history) ? stored.history : [];
-  const next = [entry, ...prev.filter((item) => item && item.raw !== entry.raw)].slice(0, MAX_HISTORY);
-
-  await chrome.storage.local.set({ lastScan: entry, history: next });
+  const { entry, history } = mergeHistoryEntry(stored.history, payload, { ...(opts || {}), maxItems: MAX_HISTORY });
+  if (!entry) return;
+  await chrome.storage.local.set({ lastScan: entry, history });
 }
 
 async function fetchImageBlob(url) {
@@ -267,7 +258,7 @@ async function handleOpenLink(msg, sender) {
   const payload = classifyPayload(msg.raw, { cleanTracking });
   if (payload.kind !== 'url' || !payload.url) return { ok: false, error: 'not_navigable_url' };
 
-  await appendScanHistory(payload);
+  await appendScanHistory(payload, { visited: true, source: typeof msg.source === 'string' ? msg.source : 'qr' });
   const stored = await chrome.storage.local.get(DEFAULT_SETTINGS);
   const openerTabId = sender && sender.tab && typeof sender.tab.id === 'number' ? sender.tab.id : undefined;
 
@@ -308,9 +299,10 @@ async function handleOpenHeadlessLink(msg, sender) {
   const payload = classifyPayload(String(msg.url || msg.raw || '').trim(), { cleanTracking });
   if (payload.kind !== 'url' || !payload.url) return { ok: false, error: 'not_navigable_url' };
 
-  if (msg.recordHistory === true) await appendScanHistory(payload);
+  const isQr = msg.recordHistory === true;
+  if (isQr) await appendScanHistory(payload, { visited: true, source: typeof msg.source === 'string' ? msg.source : 'preview' });
   const openerTabId = sender && sender.tab && typeof sender.tab.id === 'number' ? sender.tab.id : undefined;
-  const viewerUrl = `${chrome.runtime.getURL('viewer/headless-viewer.html')}?url=${encodeURIComponent(payload.url)}`;
+  const viewerUrl = `${chrome.runtime.getURL('viewer/headless-viewer.html')}?url=${encodeURIComponent(payload.url)}${isQr ? '&qr=1' : ''}`;
   await chrome.tabs.create({ url: viewerUrl, active: !msg.backgroundTab, openerTabId });
   return { ok: true, mode: 'headless_viewer' };
 }
@@ -419,8 +411,9 @@ if (chrome.contextMenus) {
         if (!shown) {
           const cleanTracking = await getCleanSetting();
           const p = classifyPayload(res.qrs[0].data, { cleanTracking });
-          await appendScanHistory(p);
-          if (p.kind === 'url' && p.url) {
+          const willOpen = p.kind === 'url' && p.url;
+          await appendScanHistory(p, { visited: Boolean(willOpen), source: 'context' });
+          if (willOpen) {
             await chrome.tabs.create({ url: p.url, active: true, openerTabId: tab.id });
           }
         }
@@ -458,8 +451,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     getCleanSetting()
       .then((cleanTracking) => {
         const payload = classifyPayload(msg.raw, { cleanTracking });
-        if (!payload.raw) return false;
-        return appendScanHistory(payload).then(() => true);
+        if (!payload.raw || payload.kind === 'empty') return false;
+        const opts = {
+          visited: msg.visited === true,
+          source: typeof msg.source === 'string' ? msg.source : 'qr',
+        };
+        return appendScanHistory(payload, opts).then(() => true);
       })
       .then((ok) => sendResponse({ ok }))
       .catch(() => sendResponse({ ok: false }));
