@@ -74,6 +74,23 @@
         <span class="slider"></span>
       </label>
     </div>
+    <div class="row-between setting-row">
+      <span class="setting-title">Security check (Heuristic + RDAP)</span>
+      <label class="toggle sm" title="Check QR and inspected URLs with lexical risk scoring, RDAP domain age, and DNS">
+        <input type="checkbox" id="securityCheckToggle" checked />
+        <span class="slider"></span>
+      </label>
+    </div>
+    <div class="row-between setting-row">
+      <span class="setting-title">Inspect button &amp; link endpoints</span>
+      <label class="toggle sm" title="Opt-in: hover over webpage buttons/links to preview endpoint and open in Isolated Preview">
+        <input type="checkbox" id="inspectLinksToggle" />
+        <span class="slider"></span>
+      </label>
+    </div>
+    <div class="setting-row" style="margin-top:8px;">
+      <input type="url" class="qr-input" id="headlessEndpointInput" placeholder="Optional remote headless http(s) URL..." maxlength="300" style="width:100%;" />
+    </div>
   </div>
 
   <div class="section">

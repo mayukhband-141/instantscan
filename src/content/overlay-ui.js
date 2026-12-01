@@ -3,6 +3,7 @@
 
   const { OVERLAY_CSS, ICONS } = root.InstantScanStyles || {};
   const { safeSendMessage } = root.InstantScanScanner || {};
+  const { renderSecuritySummary, maybeAnalyzeSecurity } = root.InstantScanSecurityUI || {};
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const LAUNCH_ANIM_MS = 115;
 
@@ -35,6 +36,10 @@
     cleanTag.className = 'lens-clean-tag';
     cleanTag.style.display = 'none';
 
+    const secTag = document.createElement('span');
+    secTag.className = 'lens-sec-tag sec-pending';
+    secTag.style.display = 'none';
+
     const copyBtn = document.createElement('button');
     copyBtn.type = 'button';
     copyBtn.className = 'lens-copy-btn';
@@ -42,12 +47,34 @@
     copyBtn.setAttribute('aria-label', 'Copy QR content');
     copyBtn.innerHTML = ICONS.copy;
 
+    const headlessBtn = document.createElement('button');
+    headlessBtn.type = 'button';
+    headlessBtn.className = 'lens-headless-btn';
+    headlessBtn.title = 'Open in Isolated Preview';
+    headlessBtn.setAttribute('aria-label', 'Open in Isolated Preview');
+    headlessBtn.innerHTML = ICONS.headless;
+    headlessBtn.style.display = 'none';
+
     const launchIcon = document.createElement('span');
     launchIcon.className = 'lens-launch-icon';
     launchIcon.innerHTML = ICONS.launch;
 
-    pill.append(badge, textWrap, cleanTag, warnTag, copyBtn, launchIcon);
-    return { pill, badge, textWrap, hostSpan, pathSpan, cleanTag, warnTag, copyBtn, launchIcon };
+    const hoverCard = document.createElement('div');
+    hoverCard.className = 'lens-hover-card';
+    const hcAction = document.createElement('div');
+    hcAction.className = 'lens-hc-action';
+    const hcUrl = document.createElement('div');
+    hcUrl.className = 'lens-hc-url';
+    const hcSec = document.createElement('div');
+    hcSec.className = 'lens-hc-sec';
+    hoverCard.append(hcAction, hcUrl, hcSec);
+    hoverCard.addEventListener('click', (e) => e.stopPropagation());
+
+    pill.append(badge, textWrap, secTag, cleanTag, warnTag, copyBtn, headlessBtn, launchIcon, hoverCard);
+    return {
+      pill, badge, textWrap, hostSpan, pathSpan, secTag, cleanTag, warnTag,
+      copyBtn, headlessBtn, launchIcon, hoverCard, hcAction, hcUrl, hcSec,
+    };
   }
 
   function createOverlayOutline() {
@@ -120,6 +147,21 @@
       e.preventDefault();
       e.stopPropagation();
       handlers.onHoverCopy();
+    });
+    pillRefs.headlessBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (handlers.onHoverHeadless) handlers.onHoverHeadless(e);
+    });
+    const setActionHint = (msg) => { pillRefs.hcAction.textContent = msg; };
+    pillRefs.copyBtn.addEventListener('mouseenter', () => setActionHint('Copy link to clipboard'));
+    pillRefs.headlessBtn.addEventListener('mouseenter', () => setActionHint('Open in Isolated Preview'));
+    pillRefs.pill.addEventListener('mouseenter', () => {
+      const rect = pillRefs.pill.getBoundingClientRect();
+      pillRefs.hoverCard.classList.toggle('flip-up', rect.bottom + 155 > window.innerHeight);
+    });
+    pillRefs.pill.addEventListener('mouseleave', () => {
+      setActionHint(pillRefs.pill.dataset.defaultHint || 'Full Link Preview');
     });
     spotBackdrop.addEventListener('click', (e) => {
       e.preventDefault();
@@ -265,11 +307,13 @@
     const resolved = payload.resolvedShort;
     const effectiveBlocked = payload.kind === 'blocked' || (resolved && resolved.blocked);
     const warnings = (resolved && !resolved.blocked ? resolved.warnings : payload.warnings) || [];
-    const hasCaution = !effectiveBlocked && warnings.length > 0;
+    const secVerdict = payload.securityReport && payload.securityReport.verdict;
+    const hasCaution = !effectiveBlocked && (warnings.length > 0 || secVerdict === 'caution' || secVerdict === 'danger');
 
     refs.pill.className = 'lens-pill';
     refs.pill.dataset.favOrigin = '';
     refs.hostSpan.classList.remove('lens-status');
+    refs.headlessBtn.style.display = !effectiveBlocked && payload.kind === 'url' ? 'grid' : 'none';
 
     if (effectiveBlocked) {
       refs.pill.classList.add('kind-blocked');
@@ -277,19 +321,24 @@
       refs.hostSpan.textContent = resolved && resolved.blocked ? 'Blocked redirect: ' : 'Blocked: ';
       refs.pathSpan.textContent = payload.raw;
       refs.pill.title = 'Unsafe URI scheme blocked';
+      refs.pill.dataset.defaultHint = 'Blocked unsafe URI scheme';
+      refs.hcAction.textContent = refs.pill.dataset.defaultHint;
+      refs.hcUrl.textContent = payload.raw;
       refs.cleanTag.style.display = 'none';
       refs.warnTag.style.display = 'none';
       refs.launchIcon.style.display = 'none';
+      renderSecuritySummary(refs, payload, true);
       return;
     }
 
     if (payload.kind === 'url') {
-      refs.pill.classList.add(hasCaution ? 'kind-caution' : 'kind-url');
+      refs.pill.classList.add(secVerdict === 'danger' ? 'kind-blocked' : hasCaution ? 'kind-caution' : 'kind-url');
       refs.badge.innerHTML = hasCaution ? ICONS.caution : ICONS.url;
+      const fullUrl = resolved && resolved.changed && resolved.finalUrl ? `${payload.url} → ${resolved.finalUrl}` : payload.url;
       if (resolved && resolved.changed && resolved.finalHost) {
         refs.hostSpan.textContent = `${payload.host} → ${resolved.finalHost}`;
         refs.pathSpan.textContent = resolved.finalPath || '';
-        refs.pill.title = `${payload.url} → ${resolved.finalUrl} — Click to open`;
+        refs.pill.title = `${fullUrl} — Click to open`;
         if (!hasCaution) maybeAttachFavicon(refs, resolved.finalUrl || payload.url);
       } else {
         refs.hostSpan.textContent = payload.host;
@@ -297,17 +346,24 @@
         refs.pill.title = `${payload.url} — Click to open${payload.wasCleaned ? ` (cleaned ${payload.cleanedCount} tracker${payload.cleanedCount === 1 ? '' : 's'})` : ''}`;
         if (!hasCaution) maybeAttachFavicon(refs, payload.url);
       }
+      refs.pill.dataset.defaultHint = 'Click to open · Hover buttons for link & preview';
+      refs.hcAction.textContent = refs.pill.dataset.defaultHint;
+      refs.hcUrl.textContent = fullUrl;
+      refs.copyBtn.title = `Copy: ${resolved && resolved.finalUrl ? resolved.finalUrl : payload.url}`;
+      refs.headlessBtn.title = `Open in Isolated Preview: ${resolved && resolved.finalUrl ? resolved.finalUrl : payload.url}`;
       refs.cleanTag.textContent = payload.wasCleaned ? 'CLEAN' : '';
       refs.cleanTag.style.display = payload.wasCleaned ? 'inline-block' : 'none';
       const labelMap = { punycode: 'IDN', ip_address: 'IP', insecure_http: 'HTTP' };
-      refs.warnTag.textContent = hasCaution ? labelMap[warnings[0]] || 'WARN' : '';
-      refs.warnTag.style.display = hasCaution ? 'inline-block' : 'none';
+      refs.warnTag.textContent = warnings.length > 0 ? labelMap[warnings[0]] || 'WARN' : '';
+      refs.warnTag.style.display = warnings.length > 0 ? 'inline-block' : 'none';
       refs.launchIcon.style.display = 'grid';
+      renderSecuritySummary(refs, payload, false);
       return;
     }
 
     refs.cleanTag.style.display = 'none';
     refs.warnTag.style.display = 'none';
+    renderSecuritySummary(refs, payload, false);
     const meta = {
       wifi: ['kind-wifi', ICONS.wifi, 'Click to copy Wi-Fi password', 'none'],
       otp: ['kind-otp', ICONS.otp, '2FA secret masked — Click to copy secret', 'none'],
@@ -321,6 +377,9 @@
       refs.hostSpan.textContent = payload.host;
       refs.pathSpan.textContent = payload.path || '';
       refs.pill.title = meta[2];
+      refs.pill.dataset.defaultHint = meta[2];
+      refs.hcAction.textContent = meta[2];
+      refs.hcUrl.textContent = payload.kind === 'otp' ? 'otpauth://••• (secret masked)' : payload.url || payload.raw;
       refs.launchIcon.style.display = meta[3];
     } else {
       refs.pill.classList.add('kind-text');
@@ -328,6 +387,9 @@
       refs.hostSpan.textContent = payload.raw;
       refs.pathSpan.textContent = '';
       refs.pill.title = `${payload.raw} — Click to copy`;
+      refs.pill.dataset.defaultHint = 'Click to copy text';
+      refs.hcAction.textContent = 'Click to copy text';
+      refs.hcUrl.textContent = payload.raw;
       refs.launchIcon.style.display = 'none';
     }
   }
@@ -392,6 +454,18 @@
     }, LAUNCH_ANIM_MS);
   }
 
+  function openHeadlessPayload(payload, backgroundTab, animTarget, onFinish, recordHistory) {
+    const targetUrl = (payload.resolvedShort && payload.resolvedShort.finalUrl) || payload.url;
+    if (!targetUrl) return;
+    if (animTarget) animTarget.classList.add('launching');
+    setTimeout(() => {
+      safeSendMessage({ type: 'OPEN_HEADLESS_LINK', url: targetUrl, raw: payload.raw, backgroundTab, recordHistory: recordHistory === true }, () => {
+        if (animTarget) animTarget.classList.remove('launching');
+        if (onFinish) onFinish();
+      });
+    }, LAUNCH_ANIM_MS);
+  }
+
   root.InstantScanUI = {
     ensureUI,
     getUI,
@@ -402,6 +476,8 @@
     copyPayloadValue,
     applyPayloadToPill,
     maybeResolveShortener,
+    maybeAnalyzeSecurity,
     activatePayload,
+    openHeadlessPayload,
   };
 })(typeof self !== 'undefined' ? self : globalThis);

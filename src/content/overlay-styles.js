@@ -121,13 +121,34 @@
     .lens-host { color: #ffffff; font-weight: 600; }
     .lens-path { color: #bdc1c6; font-weight: 400; }
     .lens-status { color: #81c995; font-weight: 600; }
-    .lens-warn-tag, .lens-clean-tag {
+    .lens-warn-tag, .lens-clean-tag, .lens-sec-tag {
       flex: 0 0 auto;
       font-size: 10px;
       font-weight: 700;
       letter-spacing: 0.03em;
       padding: 2px 6px;
       border-radius: 999px;
+      white-space: nowrap;
+    }
+    .lens-sec-tag.sec-safe {
+      background: rgba(129, 201, 149, 0.16);
+      color: #81c995;
+      border: 1px solid rgba(129, 201, 149, 0.35);
+    }
+    .lens-sec-tag.sec-caution {
+      background: rgba(253, 214, 99, 0.18);
+      color: #fdd663;
+      border: 1px solid rgba(253, 214, 99, 0.38);
+    }
+    .lens-sec-tag.sec-danger {
+      background: rgba(242, 139, 130, 0.2);
+      color: #f28b82;
+      border: 1px solid rgba(242, 139, 130, 0.45);
+    }
+    .lens-sec-tag.sec-pending {
+      background: rgba(138, 180, 248, 0.14);
+      color: #8ab4f8;
+      border: 1px solid rgba(138, 180, 248, 0.3);
     }
     .lens-warn-tag {
       background: rgba(253, 214, 99, 0.18);
@@ -139,7 +160,7 @@
       color: #81c995;
       border: 1px solid rgba(129, 201, 149, 0.3);
     }
-    .lens-copy-btn {
+    .lens-copy-btn, .lens-headless-btn {
       flex: 0 0 auto;
       width: 24px;
       height: 24px;
@@ -153,7 +174,73 @@
       cursor: pointer;
       transition: background-color 100ms ease, color 100ms ease;
     }
-    .lens-copy-btn:hover { background: rgba(255, 255, 255, 0.18); color: #ffffff; }
+    .lens-copy-btn:hover, .lens-headless-btn:hover { background: rgba(255, 255, 255, 0.2); color: #ffffff; }
+    .lens-headless-btn { color: #8ab4f8; }
+    .lens-headless-btn:hover { background: rgba(138, 180, 248, 0.24); color: #aecbfa; }
+    .lens-hover-card {
+      position: absolute;
+      left: 0;
+      top: calc(100% + 8px);
+      width: min(390px, calc(100vw - 24px));
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(20, 22, 26, 0.97);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
+      color: #e8eaed;
+      font-size: 12px;
+      line-height: 1.4;
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+      z-index: 10;
+      cursor: default;
+    }
+    .lens-pill:hover .lens-hover-card,
+    .lens-hover-card.visible { display: flex; }
+    .lens-hover-card.flip-up { top: auto; bottom: calc(100% + 8px); }
+    .lens-hc-action {
+      font-size: 11px;
+      font-weight: 600;
+      color: #8ab4f8;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .lens-hc-url {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      color: #ffffff;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 7px;
+      padding: 6px 8px;
+      word-break: break-all;
+      max-height: 82px;
+      overflow-y: auto;
+    }
+    .lens-hc-sec {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      align-items: center;
+      font-size: 11px;
+      color: #bdc1c6;
+    }
+    .lens-hc-chip {
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 600;
+      background: rgba(255, 255, 255, 0.08);
+      color: #e8eaed;
+    }
+    .lens-hc-chip.ok { background: rgba(129, 201, 149, 0.14); color: #81c995; }
+    .lens-hc-chip.warn { background: rgba(253, 214, 99, 0.16); color: #fdd663; }
+    .lens-hc-chip.danger { background: rgba(242, 139, 130, 0.18); color: #f28b82; }
     .lens-launch-icon { flex: 0 0 auto; color: #8ab4f8; display: grid; place-items: center; }
     .lens-spotlight { display: none; }
     .lens-spotlight.active { display: block; }
@@ -224,6 +311,7 @@
     vcard: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
     text: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="17" y1="10" x2="3" y2="10"/><line x1="21" y1="6" x2="3" y2="6"/><line x1="21" y1="14" x2="3" y2="14"/><line x1="17" y1="18" x2="3" y2="18"/></svg>',
     copy: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+    headless: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>',
     launch: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7"/><path d="M7 7h10v10"/></svg>',
   };
 

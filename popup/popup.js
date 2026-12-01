@@ -5,6 +5,9 @@ const { decodeQRsAsync } = window.InstantScanDecode;
 
 const enabledToggle = document.getElementById('enabledToggle');
 const cleanTrackingToggle = document.getElementById('cleanTrackingToggle');
+const securityCheckToggle = document.getElementById('securityCheckToggle');
+const inspectLinksToggle = document.getElementById('inspectLinksToggle');
+const headlessEndpointInput = document.getElementById('headlessEndpointInput');
 const siteSection = document.getElementById('siteSection');
 const siteHostEl = document.getElementById('siteHost');
 const siteMuteBtn = document.getElementById('siteMuteBtn');
@@ -42,6 +45,37 @@ function renderSiteState() {
   const muted = disabledHosts.includes(currentHost);
   siteMuteBtn.textContent = muted ? 'Paused on site' : 'Active on site';
   siteMuteBtn.classList.toggle('muted', muted);
+}
+
+function isValidHttpEndpoint(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return true;
+  try {
+    const u = new URL(s);
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch (_) {
+    return false;
+  }
+}
+
+function appendUrlActionButtons(btns, url) {
+  const previewBtn = document.createElement('button');
+  previewBtn.type = 'button';
+  previewBtn.className = 'hist-btn';
+  previewBtn.textContent = 'Preview';
+  previewBtn.title = `Open in Isolated Preview: ${url}`;
+  previewBtn.addEventListener('click', () => {
+    chrome.tabs.create({ url: `${chrome.runtime.getURL('viewer/headless-viewer.html')}?url=${encodeURIComponent(url)}`, active: true });
+  });
+  btns.appendChild(previewBtn);
+
+  const openBtn = document.createElement('button');
+  openBtn.type = 'button';
+  openBtn.className = 'hist-btn primary';
+  openBtn.textContent = 'Open';
+  openBtn.title = url;
+  openBtn.addEventListener('click', () => chrome.tabs.create({ url, active: true }));
+  btns.appendChild(openBtn);
 }
 
 function renderHistory(history, lastScan) {
@@ -85,12 +119,7 @@ function renderHistory(history, lastScan) {
     btns.appendChild(copyBtn);
 
     if (item.kind === 'url' && item.url) {
-      const openBtn = document.createElement('button');
-      openBtn.type = 'button';
-      openBtn.className = 'hist-btn primary';
-      openBtn.textContent = 'Open';
-      openBtn.addEventListener('click', () => chrome.tabs.create({ url: item.url, active: true }));
-      btns.appendChild(openBtn);
+      appendUrlActionButtons(btns, item.url);
     }
 
     row.append(txt, btns);
@@ -136,12 +165,7 @@ function showPasteResult(payload) {
   btns.appendChild(copyBtn);
 
   if (payload.kind === 'url' && payload.url) {
-    const openBtn = document.createElement('button');
-    openBtn.type = 'button';
-    openBtn.className = 'hist-btn primary';
-    openBtn.textContent = 'Open';
-    openBtn.addEventListener('click', () => chrome.tabs.create({ url: payload.url, active: true }));
-    btns.appendChild(openBtn);
+    appendUrlActionButtons(btns, payload.url);
   }
 
   card.append(txt, btns);
@@ -226,11 +250,14 @@ chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
   }
 
   chrome.storage.local.get(
-    { enabled: true, openMode: 'new_tab', cleanTracking: true, disabledHosts: [], history: [], lastScan: null },
+    { enabled: true, openMode: 'new_tab', cleanTracking: true, securityCheck: true, inspectLinks: false, headlessEndpoint: '', disabledHosts: [], history: [], lastScan: null },
     (res) => {
       enabledToggle.checked = res.enabled !== false;
       cleanTracking = res.cleanTracking !== false;
       cleanTrackingToggle.checked = cleanTracking;
+      if (securityCheckToggle) securityCheckToggle.checked = res.securityCheck !== false;
+      if (inspectLinksToggle) inspectLinksToggle.checked = res.inspectLinks === true;
+      if (headlessEndpointInput) headlessEndpointInput.value = res.headlessEndpoint || '';
       disabledHosts = Array.isArray(res.disabledHosts) ? res.disabledHosts.map((h) => String(h).toLowerCase()) : [];
       renderOpenMode(res.openMode);
       renderSiteState();
@@ -244,6 +271,29 @@ cleanTrackingToggle.addEventListener('change', () => {
   cleanTracking = cleanTrackingToggle.checked;
   chrome.storage.local.set({ cleanTracking });
 });
+if (securityCheckToggle) {
+  securityCheckToggle.addEventListener('change', () => {
+    chrome.storage.local.set({ securityCheck: securityCheckToggle.checked });
+  });
+}
+if (inspectLinksToggle) {
+  inspectLinksToggle.addEventListener('change', () => {
+    chrome.storage.local.set({ inspectLinks: inspectLinksToggle.checked });
+  });
+}
+if (headlessEndpointInput) {
+  headlessEndpointInput.addEventListener('change', () => {
+    const val = headlessEndpointInput.value.trim();
+    if (!isValidHttpEndpoint(val)) {
+      headlessEndpointInput.style.borderColor = '#f28b82';
+      headlessEndpointInput.title = 'Enter a valid http:// or https:// URL';
+      return;
+    }
+    headlessEndpointInput.style.borderColor = '';
+    headlessEndpointInput.title = '';
+    chrome.storage.local.set({ headlessEndpoint: val });
+  });
+}
 
 siteMuteBtn.addEventListener('click', () => {
   if (!currentHost) return;

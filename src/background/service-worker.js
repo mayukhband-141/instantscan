@@ -1,14 +1,18 @@
 'use strict';
 
-importScripts('../../vendor/jsQR.js', '../shared/payload.js', '../shared/qr-decode.js');
+importScripts('../../vendor/jsQR.js', '../shared/payload.js', '../shared/qr-decode.js', '../shared/url-dl-model.js', './security-analyzer.js');
 
 const { classifyPayload } = self.InstantScanPayload;
 const { decodeQRsAsync, scanViewportGrid } = self.InstantScanDecode;
+const { analyzeUrlSecurity } = self.InstantScanSecurity;
 
 const DEFAULT_SETTINGS = {
   enabled: true,
   openMode: 'new_tab',
   cleanTracking: true,
+  securityCheck: true,
+  inspectLinks: false,
+  headlessEndpoint: '',
   disabledHosts: [],
   history: [],
 };
@@ -35,6 +39,9 @@ chrome.runtime.onInstalled.addListener(() => {
       enabled: typeof items.enabled === 'boolean' ? items.enabled : true,
       openMode: items.openMode === 'same_tab' ? 'same_tab' : 'new_tab',
       cleanTracking: items.cleanTracking !== false,
+      securityCheck: items.securityCheck !== false,
+      inspectLinks: items.inspectLinks === true,
+      headlessEndpoint: typeof items.headlessEndpoint === 'string' ? items.headlessEndpoint : '',
       disabledHosts: Array.isArray(items.disabledHosts) ? items.disabledHosts : [],
       history: Array.isArray(items.history) ? items.history : [],
     });
@@ -276,6 +283,108 @@ async function handleOpenLink(msg, sender) {
   return { ok: true, mode: 'new_tab' };
 }
 
+const securityCache = new Map();
+const SECURITY_CACHE_TTL_MS = 10 * 60 * 1000;
+
+async function handleCheckLinkSecurity(msg) {
+  const cleanTracking = await getCleanSetting();
+  const payload = classifyPayload(String(msg.url || msg.raw || '').trim(), { cleanTracking });
+  if (payload.kind !== 'url' || !payload.url) return { ok: false, error: 'invalid_url' };
+
+  const source = msg.source === 'link' ? 'link' : msg.source === 'qr' ? 'qr' : 'viewer';
+  const cacheKey = `${source === 'link' ? 'link' : 'full'}:${payload.url}`;
+  const cached = securityCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < SECURITY_CACHE_TTL_MS) return { ok: true, report: cached.report };
+
+  const report = await analyzeUrlSecurity(payload.url, payload, { source });
+  if (!report) return { ok: false, error: 'analysis_failed' };
+  if (securityCache.size >= 150) securityCache.clear();
+  securityCache.set(cacheKey, { ts: Date.now(), report });
+  return { ok: true, report };
+}
+
+async function handleOpenHeadlessLink(msg, sender) {
+  const cleanTracking = await getCleanSetting();
+  const payload = classifyPayload(String(msg.url || msg.raw || '').trim(), { cleanTracking });
+  if (payload.kind !== 'url' || !payload.url) return { ok: false, error: 'not_navigable_url' };
+
+  if (msg.recordHistory === true) await appendScanHistory(payload);
+  const openerTabId = sender && sender.tab && typeof sender.tab.id === 'number' ? sender.tab.id : undefined;
+  const viewerUrl = `${chrome.runtime.getURL('viewer/headless-viewer.html')}?url=${encodeURIComponent(payload.url)}`;
+  await chrome.tabs.create({ url: viewerUrl, active: !msg.backgroundTab, openerTabId });
+  return { ok: true, mode: 'headless_viewer' };
+}
+
+async function handleFetchHeadlessPreview(msg) {
+  const cleanTracking = await getCleanSetting();
+  const payload = classifyPayload(String(msg.url || '').trim(), { cleanTracking });
+  if (payload.kind !== 'url' || !payload.url) return { ok: false, error: 'invalid_url' };
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
+  try {
+    const res = await fetch(payload.url, {
+      method: 'GET',
+      redirect: 'follow',
+      credentials: 'omit',
+      signal: controller.signal,
+    });
+    const finalUrl = res.url || payload.url;
+    const contentType = res.headers.get('content-type') || 'text/plain';
+    const serverHeader = res.headers.get('server') || '';
+    const cspHeader = res.headers.get('content-security-policy') || '';
+    const xfoHeader = res.headers.get('x-frame-options') || '';
+    const contentLen = Number(res.headers.get('content-length') || 0) || 0;
+    const isTextLike = /(?:^text\/|html|xhtml|xml|json|javascript|svg)/i.test(contentType);
+
+    if (!isTextLike) {
+      if (res.body) res.body.cancel().catch(() => {});
+      return {
+        ok: true,
+        status: res.status,
+        statusText: res.statusText || '',
+        finalUrl,
+        redirected: finalUrl !== payload.url,
+        contentType,
+        headers: { server: serverHeader, csp: cspHeader, xfo: xfoHeader },
+        isBinary: true,
+        byteLength: contentLen,
+        html: '',
+      };
+    }
+
+    const reader = res.body ? res.body.getReader() : null;
+    const chunks = [];
+    let total = 0;
+    const MAX_BYTES = 512 * 1024;
+    if (reader) {
+      while (total < MAX_BYTES) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        total += value.byteLength;
+      }
+      reader.cancel().catch(() => {});
+    }
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const c of chunks) { merged.set(c, offset); offset += c.byteLength; }
+    const html = new TextDecoder('utf-8', { fatal: false }).decode(merged);
+    return {
+      ok: true,
+      status: res.status,
+      statusText: res.statusText || '',
+      finalUrl,
+      redirected: finalUrl !== payload.url,
+      contentType,
+      headers: { server: serverHeader, csp: cspHeader, xfo: xfoHeader },
+      html,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 if (chrome.contextMenus) {
   chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     if (info.menuItemId !== 'instantscan-image' || !info.srcUrl || !tab || typeof tab.id !== 'number') return;
@@ -333,6 +442,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     RESOLVE_SHORT_URL: () => handleResolveShortUrl(msg),
     GET_FAVICON: () => handleGetFavicon(msg),
     OPEN_QR_LINK: () => handleOpenLink(msg, sender),
+    CHECK_LINK_SECURITY: () => handleCheckLinkSecurity(msg),
+    OPEN_HEADLESS_LINK: () => handleOpenHeadlessLink(msg, sender),
+    FETCH_HEADLESS_PREVIEW: () => handleFetchHeadlessPreview(msg),
   };
 
   if (handlers[msg.type]) {
