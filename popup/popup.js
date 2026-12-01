@@ -47,6 +47,37 @@ function renderSiteState() {
   siteMuteBtn.classList.toggle('muted', muted);
 }
 
+function isValidHttpEndpoint(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return true;
+  try {
+    const u = new URL(s);
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch (_) {
+    return false;
+  }
+}
+
+function appendUrlActionButtons(btns, url) {
+  const previewBtn = document.createElement('button');
+  previewBtn.type = 'button';
+  previewBtn.className = 'hist-btn';
+  previewBtn.textContent = 'Preview';
+  previewBtn.title = `Open in Isolated Preview: ${url}`;
+  previewBtn.addEventListener('click', () => {
+    chrome.tabs.create({ url: `${chrome.runtime.getURL('viewer/headless-viewer.html')}?url=${encodeURIComponent(url)}`, active: true });
+  });
+  btns.appendChild(previewBtn);
+
+  const openBtn = document.createElement('button');
+  openBtn.type = 'button';
+  openBtn.className = 'hist-btn primary';
+  openBtn.textContent = 'Open';
+  openBtn.title = url;
+  openBtn.addEventListener('click', () => chrome.tabs.create({ url, active: true }));
+  btns.appendChild(openBtn);
+}
+
 function renderHistory(history, lastScan) {
   const items = Array.isArray(history) && history.length > 0 ? history : lastScan ? [lastScan] : [];
   historyBody.textContent = '';
@@ -88,23 +119,7 @@ function renderHistory(history, lastScan) {
     btns.appendChild(copyBtn);
 
     if (item.kind === 'url' && item.url) {
-      const headlessBtn = document.createElement('button');
-      headlessBtn.type = 'button';
-      headlessBtn.className = 'hist-btn';
-      headlessBtn.textContent = 'Sandbox';
-      headlessBtn.title = `Open with Headless Browser: ${item.url}`;
-      headlessBtn.addEventListener('click', () => {
-        chrome.tabs.create({ url: `${chrome.runtime.getURL('viewer/headless-viewer.html')}?url=${encodeURIComponent(item.url)}`, active: true });
-      });
-      btns.appendChild(headlessBtn);
-
-      const openBtn = document.createElement('button');
-      openBtn.type = 'button';
-      openBtn.className = 'hist-btn primary';
-      openBtn.textContent = 'Open';
-      openBtn.title = item.url;
-      openBtn.addEventListener('click', () => chrome.tabs.create({ url: item.url, active: true }));
-      btns.appendChild(openBtn);
+      appendUrlActionButtons(btns, item.url);
     }
 
     row.append(txt, btns);
@@ -150,23 +165,7 @@ function showPasteResult(payload) {
   btns.appendChild(copyBtn);
 
   if (payload.kind === 'url' && payload.url) {
-    const headlessBtn = document.createElement('button');
-    headlessBtn.type = 'button';
-    headlessBtn.className = 'hist-btn';
-    headlessBtn.textContent = 'Sandbox';
-    headlessBtn.title = `Open with Headless Browser: ${payload.url}`;
-    headlessBtn.addEventListener('click', () => {
-      chrome.tabs.create({ url: `${chrome.runtime.getURL('viewer/headless-viewer.html')}?url=${encodeURIComponent(payload.url)}`, active: true });
-    });
-    btns.appendChild(headlessBtn);
-
-    const openBtn = document.createElement('button');
-    openBtn.type = 'button';
-    openBtn.className = 'hist-btn primary';
-    openBtn.textContent = 'Open';
-    openBtn.title = payload.url;
-    openBtn.addEventListener('click', () => chrome.tabs.create({ url: payload.url, active: true }));
-    btns.appendChild(openBtn);
+    appendUrlActionButtons(btns, payload.url);
   }
 
   card.append(txt, btns);
@@ -251,13 +250,13 @@ chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
   }
 
   chrome.storage.local.get(
-    { enabled: true, openMode: 'new_tab', cleanTracking: true, securityCheck: true, inspectLinks: true, headlessEndpoint: '', disabledHosts: [], history: [], lastScan: null },
+    { enabled: true, openMode: 'new_tab', cleanTracking: true, securityCheck: true, inspectLinks: false, headlessEndpoint: '', disabledHosts: [], history: [], lastScan: null },
     (res) => {
       enabledToggle.checked = res.enabled !== false;
       cleanTracking = res.cleanTracking !== false;
       cleanTrackingToggle.checked = cleanTracking;
       if (securityCheckToggle) securityCheckToggle.checked = res.securityCheck !== false;
-      if (inspectLinksToggle) inspectLinksToggle.checked = res.inspectLinks !== false;
+      if (inspectLinksToggle) inspectLinksToggle.checked = res.inspectLinks === true;
       if (headlessEndpointInput) headlessEndpointInput.value = res.headlessEndpoint || '';
       disabledHosts = Array.isArray(res.disabledHosts) ? res.disabledHosts.map((h) => String(h).toLowerCase()) : [];
       renderOpenMode(res.openMode);
@@ -284,7 +283,15 @@ if (inspectLinksToggle) {
 }
 if (headlessEndpointInput) {
   headlessEndpointInput.addEventListener('change', () => {
-    chrome.storage.local.set({ headlessEndpoint: headlessEndpointInput.value.trim() });
+    const val = headlessEndpointInput.value.trim();
+    if (!isValidHttpEndpoint(val)) {
+      headlessEndpointInput.style.borderColor = '#f28b82';
+      headlessEndpointInput.title = 'Enter a valid http:// or https:// URL';
+      return;
+    }
+    headlessEndpointInput.style.borderColor = '';
+    headlessEndpointInput.title = '';
+    chrome.storage.local.set({ headlessEndpoint: val });
   });
 }
 

@@ -2,6 +2,9 @@
   'use strict';
 
   const { scoreUrlWithDL, getRegistrableDomain } = root.InstantScanDL || {};
+  const payloadApi = root.InstantScanPayload || {};
+  const isPrivateOrLocalHost = payloadApi.isPrivateOrLocalHost || ((h) => !h || h === 'localhost' || h === '127.0.0.1' || h === '[::1]');
+  const isIpHost = payloadApi.isIpHost || ((h) => /^(\d{1,3}\.){3}\d{1,3}$/.test(h) || h.startsWith('['));
 
   const RDAP_TTL_MS = 30 * 60 * 1000;
   const DNS_TTL_MS = 10 * 60 * 1000;
@@ -10,13 +13,7 @@
 
   function isLocalOrIpHost(host) {
     const h = (host || '').toLowerCase();
-    return (
-      h === 'localhost' ||
-      h === '127.0.0.1' ||
-      h === '[::1]' ||
-      /^(\d{1,3}\.){3}\d{1,3}$/.test(h) ||
-      h.startsWith('[')
-    );
+    return !h || isPrivateOrLocalHost(h) || isIpHost(h);
   }
 
   function extractRegistrarFromEntity(entities) {
@@ -141,11 +138,11 @@
     const factors = [];
 
     if (dl.percent >= 60) {
-      factors.push({ level: 'danger', text: `DL model flagged high phishing risk (${dl.percent}%)` });
+      factors.push({ level: 'danger', text: `Heuristic scorer flagged high phishing risk (${dl.percent}%)` });
     } else if (dl.percent >= 35) {
-      factors.push({ level: 'warn', text: `DL model flagged suspicious URL pattern (${dl.percent}%)` });
+      factors.push({ level: 'warn', text: `Heuristic scorer flagged suspicious URL pattern (${dl.percent}%)` });
     } else {
-      factors.push({ level: 'ok', text: `DL model score low (${dl.percent}% risk)` });
+      factors.push({ level: 'ok', text: `Heuristic risk score low (${dl.percent}% risk)` });
     }
 
     if (dl.signals && dl.signals.brandImpersonation) {
@@ -230,7 +227,7 @@
     };
   }
 
-  async function analyzeUrlSecurity(url, payloadMeta) {
+  async function analyzeUrlSecurity(url, payloadMeta, options) {
     let hostname = '';
     try {
       hostname = new URL(url).hostname;
@@ -238,10 +235,25 @@
       return null;
     }
     const dlResult = scoreUrlWithDL ? scoreUrlWithDL(url) : null;
-    const [rdap, dns] = await Promise.all([lookupRdap(hostname), lookupDns(hostname)]);
+    const warnings = (payloadMeta && payloadMeta.warnings) || [];
+    const source = (options && options.source) || 'viewer';
+    const allowRemote =
+      source === 'viewer' ||
+      source === 'qr' ||
+      Boolean(dlResult && dlResult.probability >= 0.35) ||
+      warnings.length > 0;
+
+    const skippedRemote = isLocalOrIpHost(hostname) || !allowRemote;
+    const [rdap, dns] = skippedRemote
+      ? [
+          { available: false, skipped: true, domain: hostname },
+          { available: false, skipped: true, resolved: true, nxdomain: false },
+        ]
+      : await Promise.all([lookupRdap(hostname), lookupDns(hostname)]);
+
     return computeSecurityReport({
       url,
-      warnings: (payloadMeta && payloadMeta.warnings) || [],
+      warnings,
       isShortener: Boolean(payloadMeta && payloadMeta.isShortener),
       dlResult,
       rdap,
@@ -249,7 +261,7 @@
     });
   }
 
-  const api = { analyzeUrlSecurity, computeSecurityReport, lookupRdap, lookupDns, formatDomainAge };
+  const api = { analyzeUrlSecurity, computeSecurityReport, lookupRdap, lookupDns, formatDomainAge, isLocalOrIpHost };
   root.InstantScanSecurity = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : globalThis);

@@ -24,12 +24,14 @@
 
   function resolveRawUrl(raw) {
     const trimmed = String(raw || '').trim();
-    if (!trimmed || trimmed === '#' || /^#/.test(trimmed)) return null;
-    if (/^(javascript|data|vbscript|file|blob):/i.test(trimmed.replace(/[\u0000-\u0020]+/g, ''))) {
-      return trimmed;
+    if (!trimmed || trimmed.startsWith('#')) return null;
+    const normalized = trimmed.replace(/[\u0000-\u0020]+/g, '');
+    if (/^(javascript|data|vbscript|file|blob):/i.test(normalized)) {
+      return null;
     }
     try {
-      return new URL(trimmed, location.href).href;
+      const parsed = new URL(trimmed, location.href);
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : null;
     } catch (_) {
       return null;
     }
@@ -99,16 +101,23 @@
     pillRefs.headlessBtn.addEventListener('click', (e) => {
       e.preventDefault(); e.stopPropagation();
       if (activePayload && activePayload.kind === 'url') {
-        openHeadlessPayload(activePayload, e.button === 1 || e.ctrlKey || e.metaKey, wrap, hideLinkOverlay);
+        openHeadlessPayload(activePayload, e.button === 1 || e.ctrlKey || e.metaKey, wrap, hideLinkOverlay, false);
       }
     });
-    pillRefs.pill.addEventListener('click', (e) => {
-      if (!activePayload || activePayload.kind !== 'url') return;
+    const openDirectLink = (e) => {
+      if (!activePayload || activePayload.kind !== 'url' || e.button === 2) return;
       e.preventDefault(); e.stopPropagation();
-      openHeadlessPayload(activePayload, e.button === 1 || e.ctrlKey || e.metaKey, wrap, hideLinkOverlay);
-    });
+      const targetUrl = (activePayload.resolvedShort && activePayload.resolvedShort.finalUrl) || activePayload.url;
+      if (!targetUrl) return;
+      const inNewTab = e.button === 1 || e.ctrlKey || e.metaKey;
+      hideLinkOverlay();
+      if (inNewTab) window.open(targetUrl, '_blank', 'noopener,noreferrer');
+      else window.location.assign(targetUrl);
+    };
+    pillRefs.pill.addEventListener('click', openDirectLink);
+    pillRefs.pill.addEventListener('auxclick', (e) => { if (e.button === 1) openDirectLink(e); });
     pillRefs.copyBtn.addEventListener('mouseenter', () => { pillRefs.hcAction.textContent = 'Copy endpoint link'; });
-    pillRefs.headlessBtn.addEventListener('mouseenter', () => { pillRefs.hcAction.textContent = 'Open endpoint with Headless Browser'; });
+    pillRefs.headlessBtn.addEventListener('mouseenter', () => { pillRefs.hcAction.textContent = 'Open endpoint in Isolated Preview'; });
     pillRefs.pill.addEventListener('mouseenter', () => {
       clearTimeout(hideTimer);
       const r = pillRefs.pill.getBoundingClientRect();
@@ -150,7 +159,7 @@
     ensureLinkUI();
     const cleanTracking = root.__instantScanCleanTracking !== false;
     const payload = classifyPayload(rawUrl, { cleanTracking });
-    if (payload.kind !== 'url' && payload.kind !== 'blocked') { hideLinkOverlay(); return; }
+    if (payload.kind !== 'url') { hideLinkOverlay(); return; }
 
     activeEl = el;
     activePayload = payload;
@@ -160,7 +169,7 @@
     const refresh = () => {
       if (activeEl !== el || !pillRefs) return;
       applyPayloadToPill(pillRefs, payload);
-      pillRefs.pill.dataset.defaultHint = 'Endpoint · Click or Shield to open in Headless';
+      pillRefs.pill.dataset.defaultHint = 'Click to open · Shield for Isolated Preview';
       pillRefs.hcAction.textContent = pillRefs.pill.dataset.defaultHint;
       positionPillNearBox(pillRefs.pill, activeBox);
     };
@@ -170,13 +179,13 @@
 
     maybeResolveShortener(payload, () => {
       refresh();
-      if (maybeAnalyzeSecurity) maybeAnalyzeSecurity(payload, refresh);
+      if (maybeAnalyzeSecurity) maybeAnalyzeSecurity(payload, refresh, 'link');
     });
-    if (maybeAnalyzeSecurity) maybeAnalyzeSecurity(payload, refresh);
+    if (maybeAnalyzeSecurity) maybeAnalyzeSecurity(payload, refresh, 'link');
   }
 
   function handlePointerMove(e, qrActive) {
-    if (root.__instantScanInspectLinks === false || qrActive) {
+    if (root.__instantScanInspectLinks !== true || qrActive) {
       if (activeEl) hideLinkOverlay();
       return;
     }

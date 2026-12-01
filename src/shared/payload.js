@@ -119,14 +119,59 @@
     };
   }
 
+  const PRIVATE_HOST_SUFFIXES = ['.local', '.localhost', '.internal', '.lan', '.home', '.corp', '.arpa'];
+
+  function isIpHost(host) {
+    const h = String(host || '').toLowerCase();
+    return /^(\d{1,3}\.){3}\d{1,3}$/.test(h) || h.startsWith('[');
+  }
+
+  function isLocalHost(host) {
+    const h = String(host || '').toLowerCase();
+    return (
+      h === 'localhost' ||
+      h.endsWith('.localhost') ||
+      /^127\.(\d{1,3}\.){2}\d{1,3}$/.test(h) ||
+      h === '[::1]'
+    );
+  }
+
+  function isPrivateOrLocalHost(host) {
+    const h = String(host || '').toLowerCase().replace(/\.+$/, '');
+    if (!h) return true;
+    if (isLocalHost(h)) return true;
+    if (PRIVATE_HOST_SUFFIXES.some((s) => h.endsWith(s))) return true;
+    if (!h.includes('.') && !h.startsWith('[')) return true;
+
+    const ipv4 = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (ipv4) {
+      const a = Number(ipv4[1]);
+      const b = Number(ipv4[2]);
+      if (a === 0 || a === 10 || a === 127) return true;
+      if (a === 169 && b === 254) return true;
+      if (a === 172 && b >= 16 && b <= 31) return true;
+      if (a === 192 && b === 168) return true;
+      if (a === 100 && b >= 64 && b <= 127) return true;
+      return false;
+    }
+
+    if (h.startsWith('[')) {
+      const inner = h.slice(1, -1);
+      if (inner === '::1' || inner === '::' || /^fe[89ab][0-9a-f]:/i.test(inner) || /^f[cd][0-9a-f]{2}:/i.test(inner)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function analyzeUrlSafety(parsed) {
     const warnings = [];
     const host = (parsed.hostname || '').toLowerCase();
-    const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+    const isLocal = isLocalHost(host);
 
     if (parsed.protocol === 'http:' && !isLocal) warnings.push('insecure_http');
     if (host.split('.').some((lbl) => lbl.startsWith('xn--'))) warnings.push('punycode');
-    if (!isLocal && (/^(\d{1,3}\.){3}\d{1,3}$/.test(host) || host.startsWith('['))) warnings.push('ip_address');
+    if (!isLocal && isIpHost(host)) warnings.push('ip_address');
 
     const cleanHost = host.replace(/^www\./, '');
     return { warnings, isShortener: SHORTENER_HOSTS.has(cleanHost) };
@@ -207,7 +252,7 @@
     return { kind: 'text', raw: trimmed, url: null, host: trimmed, path: '', warnings: [], isShortener: false, wasCleaned: false, cleanedCount: 0 };
   }
 
-  const api = { classifyPayload, stripTrackingParams };
+  const api = { classifyPayload, stripTrackingParams, SHORTENER_HOSTS, isIpHost, isLocalHost, isPrivateOrLocalHost };
   root.InstantScanPayload = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : globalThis);

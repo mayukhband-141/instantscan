@@ -72,17 +72,17 @@
         refs.copyBtn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); copyPayloadValue(qr.payload, refs); });
         refs.headlessBtn.addEventListener('click', (e) => {
           e.preventDefault(); e.stopPropagation();
-          openHeadlessPayload(qr.payload, e.button === 1 || e.ctrlKey || e.metaKey, itemWrap, closeSpotlight);
+          openHeadlessPayload(qr.payload, e.button === 1 || e.ctrlKey || e.metaKey, itemWrap, closeSpotlight, true);
         });
         refs.copyBtn.addEventListener('mouseenter', () => { refs.hcAction.textContent = 'Copy link to clipboard'; });
-        refs.headlessBtn.addEventListener('mouseenter', () => { refs.hcAction.textContent = 'Open with Headless Browser (isolated sandbox)'; });
+        refs.headlessBtn.addEventListener('mouseenter', () => { refs.hcAction.textContent = 'Open in Isolated Preview'; });
         refs.pill.addEventListener('mouseleave', () => { refs.hcAction.textContent = refs.pill.dataset.defaultHint || 'Full Link Preview'; });
         const refreshSpot = () => { if (spotlightActive && refs.pill.isConnected) applyPayloadToPill(refs, qr.payload); };
         maybeResolveShortener(qr.payload, () => {
           refreshSpot();
-          if (maybeAnalyzeSecurity) maybeAnalyzeSecurity(qr.payload, refreshSpot);
+          if (maybeAnalyzeSecurity) maybeAnalyzeSecurity(qr.payload, refreshSpot, 'qr');
         });
-        if (maybeAnalyzeSecurity) maybeAnalyzeSecurity(qr.payload, refreshSpot);
+        if (maybeAnalyzeSecurity) maybeAnalyzeSecurity(qr.payload, refreshSpot, 'qr');
       }
       inst.spotlight.classList.add('active');
     }

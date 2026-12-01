@@ -18,10 +18,10 @@
   const HIDE_GRACE_MS = 170;
   const IS_TOP_FRAME = window === window.top;
 
-  let settings = { enabled: true, openMode: 'new_tab', cleanTracking: true, securityCheck: true, inspectLinks: true, disabledHosts: [] };
+  let settings = { enabled: true, openMode: 'new_tab', cleanTracking: true, securityCheck: true, inspectLinks: false, disabledHosts: [] };
   window.__instantScanCleanTracking = true;
   window.__instantScanSecurityCheck = true;
-  window.__instantScanInspectLinks = true;
+  window.__instantScanInspectLinks = false;
   let scanSeq = 0, hoverTimer = null, hideTimer = null, scrollRaf = null;
   let lastPointer = { x: -9999, y: -9999 };
   let activeState = null;
@@ -50,7 +50,7 @@
       openHeadlessPayload(qr.payload, e && (e.button === 1 || e.ctrlKey || e.metaKey), ui && ui.root, () => {
         if (activeState) activeState.isLaunching = false;
         clearOverlay(false);
-      });
+      }, true);
     },
     onCloseSpotlight: () => modes.closeSpotlight(),
   };
@@ -85,8 +85,9 @@
       window.__instantScanSecurityCheck = settings.securityCheck;
     }
     if (res.inspectLinks !== undefined) {
-      settings.inspectLinks = res.inspectLinks !== false;
+      settings.inspectLinks = res.inspectLinks === true;
       window.__instantScanInspectLinks = settings.inspectLinks;
+      if (!settings.inspectLinks && linkHover) linkHover.hideLinkOverlay();
     }
     if (Array.isArray(res.disabledHosts)) settings.disabledHosts = res.disabledHosts.map((h) => String(h).toLowerCase());
     if (!isSiteEnabled()) {
@@ -97,7 +98,7 @@
 
   if (chrome.runtime?.id) {
     try {
-      chrome.storage.local.get({ enabled: true, openMode: 'new_tab', cleanTracking: true, securityCheck: true, inspectLinks: true, disabledHosts: [] }, (res) => {
+      chrome.storage.local.get({ enabled: true, openMode: 'new_tab', cleanTracking: true, securityCheck: true, inspectLinks: false, disabledHosts: [] }, (res) => {
         if (!chrome.runtime.lastError && res) applyStorageUpdate(res);
       });
       chrome.storage.onChanged.addListener((changes, area) => {
@@ -191,9 +192,9 @@
       };
       maybeResolveShortener(qr.payload, () => {
         refreshOverlay();
-        if (maybeAnalyzeSecurity) maybeAnalyzeSecurity(qr.payload, refreshOverlay);
+        if (maybeAnalyzeSecurity) maybeAnalyzeSecurity(qr.payload, refreshOverlay, 'qr');
       });
-      if (maybeAnalyzeSecurity) maybeAnalyzeSecurity(qr.payload, refreshOverlay);
+      if (maybeAnalyzeSecurity) maybeAnalyzeSecurity(qr.payload, refreshOverlay, 'qr');
     }
     activeState.pillBox = positionPillNearBox(inst.pillRefs.pill, box);
     inst.root.classList.add('visible');
@@ -256,7 +257,10 @@
   }
 
   window.addEventListener('pointermove', (e) => {
-    if (!isSiteEnabled() || modes.isBusy() || e.pointerType === 'touch') return;
+    if (!isSiteEnabled() || modes.isBusy() || e.pointerType === 'touch') {
+      if (linkHover && (!isSiteEnabled() || modes.isBusy())) linkHover.hideLinkOverlay();
+      return;
+    }
     lastPointer = { x: e.clientX, y: e.clientY };
     if (activeState) {
       if (activeState.isLaunching) return;
@@ -297,6 +301,7 @@
   }, { passive: true, capture: true });
 
   function refreshOnScrollOrResize() {
+    if (linkHover) linkHover.hideLinkOverlay();
     if (modes.isSpotlightActive()) { modes.closeSpotlight(); return; }
     if (!activeState || scrollRaf) return;
     scrollRaf = requestAnimationFrame(() => {
@@ -313,13 +318,14 @@
 
   window.addEventListener('scroll', refreshOnScrollOrResize, { passive: true, capture: true });
   window.addEventListener('resize', refreshOnScrollOrResize, { passive: true });
-  window.addEventListener('blur', () => { clearOverlay(true); modes.closeSnipMode(); });
+  window.addEventListener('blur', () => { clearOverlay(true); modes.closeSnipMode(); if (linkHover) linkHover.hideLinkOverlay(); });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { clearOverlay(true); modes.closeSpotlight(); modes.closeSnipMode(); }
+    if (document.hidden) { clearOverlay(true); modes.closeSpotlight(); modes.closeSnipMode(); if (linkHover) linkHover.hideLinkOverlay(); }
   });
 
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      if (linkHover) linkHover.hideLinkOverlay();
       if (modes.isSnipActive()) { e.preventDefault(); modes.closeSnipMode(); return; }
       if (modes.isSpotlightActive()) { e.preventDefault(); modes.closeSpotlight(); return; }
       if (activeState) clearOverlay(true);

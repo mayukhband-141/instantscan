@@ -11,7 +11,7 @@ const DEFAULT_SETTINGS = {
   openMode: 'new_tab',
   cleanTracking: true,
   securityCheck: true,
-  inspectLinks: true,
+  inspectLinks: false,
   headlessEndpoint: '',
   disabledHosts: [],
   history: [],
@@ -40,7 +40,7 @@ chrome.runtime.onInstalled.addListener(() => {
       openMode: items.openMode === 'same_tab' ? 'same_tab' : 'new_tab',
       cleanTracking: items.cleanTracking !== false,
       securityCheck: items.securityCheck !== false,
-      inspectLinks: items.inspectLinks !== false,
+      inspectLinks: items.inspectLinks === true,
       headlessEndpoint: typeof items.headlessEndpoint === 'string' ? items.headlessEndpoint : '',
       disabledHosts: Array.isArray(items.disabledHosts) ? items.disabledHosts : [],
       history: Array.isArray(items.history) ? items.history : [],
@@ -291,13 +291,15 @@ async function handleCheckLinkSecurity(msg) {
   const payload = classifyPayload(String(msg.url || msg.raw || '').trim(), { cleanTracking });
   if (payload.kind !== 'url' || !payload.url) return { ok: false, error: 'invalid_url' };
 
-  const cached = securityCache.get(payload.url);
+  const source = msg.source === 'link' ? 'link' : msg.source === 'qr' ? 'qr' : 'viewer';
+  const cacheKey = `${source === 'link' ? 'link' : 'full'}:${payload.url}`;
+  const cached = securityCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < SECURITY_CACHE_TTL_MS) return { ok: true, report: cached.report };
 
-  const report = await analyzeUrlSecurity(payload.url, payload);
+  const report = await analyzeUrlSecurity(payload.url, payload, { source });
   if (!report) return { ok: false, error: 'analysis_failed' };
   if (securityCache.size >= 150) securityCache.clear();
-  securityCache.set(payload.url, { ts: Date.now(), report });
+  securityCache.set(cacheKey, { ts: Date.now(), report });
   return { ok: true, report };
 }
 
@@ -306,7 +308,7 @@ async function handleOpenHeadlessLink(msg, sender) {
   const payload = classifyPayload(String(msg.url || msg.raw || '').trim(), { cleanTracking });
   if (payload.kind !== 'url' || !payload.url) return { ok: false, error: 'not_navigable_url' };
 
-  await appendScanHistory(payload);
+  if (msg.recordHistory === true) await appendScanHistory(payload);
   const openerTabId = sender && sender.tab && typeof sender.tab.id === 'number' ? sender.tab.id : undefined;
   const viewerUrl = `${chrome.runtime.getURL('viewer/headless-viewer.html')}?url=${encodeURIComponent(payload.url)}`;
   await chrome.tabs.create({ url: viewerUrl, active: !msg.backgroundTab, openerTabId });
@@ -332,6 +334,24 @@ async function handleFetchHeadlessPreview(msg) {
     const serverHeader = res.headers.get('server') || '';
     const cspHeader = res.headers.get('content-security-policy') || '';
     const xfoHeader = res.headers.get('x-frame-options') || '';
+    const contentLen = Number(res.headers.get('content-length') || 0) || 0;
+    const isTextLike = /(?:^text\/|html|xhtml|xml|json|javascript|svg)/i.test(contentType);
+
+    if (!isTextLike) {
+      if (res.body) res.body.cancel().catch(() => {});
+      return {
+        ok: true,
+        status: res.status,
+        statusText: res.statusText || '',
+        finalUrl,
+        redirected: finalUrl !== payload.url,
+        contentType,
+        headers: { server: serverHeader, csp: cspHeader, xfo: xfoHeader },
+        isBinary: true,
+        byteLength: contentLen,
+        html: '',
+      };
+    }
 
     const reader = res.body ? res.body.getReader() : null;
     const chunks = [];

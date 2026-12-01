@@ -3,19 +3,19 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>InstantScan · Headless Browser Sandbox</title>
+  <title>InstantScan · Isolated Preview</title>
   <link rel="stylesheet" href="headless-viewer.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
       <span class="shield">🛡️</span>
-      <span>InstantScan Headless Sandbox</span>
+      <span>InstantScan Isolated Preview</span>
       <span class="verdict-badge pending" id="verdictBadge">Scanning…</span>
     </div>
     <div class="url-bar" id="urlBar" title=""></div>
     <div class="actions">
-      <button type="button" class="btn active" id="tabPreview">Sandboxed View</button>
+      <button type="button" class="btn active" id="tabPreview">Static Preview</button>
       <button type="button" class="btn" id="tabSource">HTML Source</button>
       <button type="button" class="btn" id="btnRemote" style="display:none;">Remote Headless</button>
       <button type="button" class="btn warn" id="btnOpenLive">Open Live Tab</button>
@@ -28,7 +28,7 @@
         <h2>Security Analysis</h2>
         <div class="score-row">
           <span class="score-num" id="scoreNum">--</span>
-          <span class="score-sub" id="scoreSub">Evaluating DL + RDAP + DNS…</span>
+          <span class="score-sub" id="scoreSub">Evaluating heuristic + RDAP + DNS…</span>
         </div>
         <div class="meta-grid" id="metaGrid"></div>
       </section>
@@ -46,7 +46,7 @@
 
     <section class="viewport">
       <div class="banner" id="isolationBanner">
-        Scripts, cookies, forms, popups, and top-navigation are disabled inside this sandbox.
+        Static sandbox preview: scripts, external subresources, cookies, forms, popups, and navigation are blocked.
       </div>
       <iframe id="sandboxFrame" sandbox="" referrerpolicy="no-referrer"></iframe>
       <pre id="sourceView" style="display:none;"></pre>

@@ -50,8 +50,8 @@
     const headlessBtn = document.createElement('button');
     headlessBtn.type = 'button';
     headlessBtn.className = 'lens-headless-btn';
-    headlessBtn.title = 'Open with Headless Browser';
-    headlessBtn.setAttribute('aria-label', 'Open with Headless Browser');
+    headlessBtn.title = 'Open in Isolated Preview';
+    headlessBtn.setAttribute('aria-label', 'Open in Isolated Preview');
     headlessBtn.innerHTML = ICONS.headless;
     headlessBtn.style.display = 'none';
 
@@ -155,7 +155,7 @@
     });
     const setActionHint = (msg) => { pillRefs.hcAction.textContent = msg; };
     pillRefs.copyBtn.addEventListener('mouseenter', () => setActionHint('Copy link to clipboard'));
-    pillRefs.headlessBtn.addEventListener('mouseenter', () => setActionHint('Open with Headless Browser (isolated sandbox)'));
+    pillRefs.headlessBtn.addEventListener('mouseenter', () => setActionHint('Open in Isolated Preview'));
     pillRefs.pill.addEventListener('mouseenter', () => {
       const rect = pillRefs.pill.getBoundingClientRect();
       pillRefs.hoverCard.classList.toggle('flip-up', rect.bottom + 155 > window.innerHeight);
@@ -346,11 +346,11 @@
         refs.pill.title = `${payload.url} — Click to open${payload.wasCleaned ? ` (cleaned ${payload.cleanedCount} tracker${payload.cleanedCount === 1 ? '' : 's'})` : ''}`;
         if (!hasCaution) maybeAttachFavicon(refs, payload.url);
       }
-      refs.pill.dataset.defaultHint = 'Click to open · Hover buttons for link & sandbox';
+      refs.pill.dataset.defaultHint = 'Click to open · Hover buttons for link & preview';
       refs.hcAction.textContent = refs.pill.dataset.defaultHint;
       refs.hcUrl.textContent = fullUrl;
       refs.copyBtn.title = `Copy: ${resolved && resolved.finalUrl ? resolved.finalUrl : payload.url}`;
-      refs.headlessBtn.title = `Open with Headless Browser: ${resolved && resolved.finalUrl ? resolved.finalUrl : payload.url}`;
+      refs.headlessBtn.title = `Open in Isolated Preview: ${resolved && resolved.finalUrl ? resolved.finalUrl : payload.url}`;
       refs.cleanTag.textContent = payload.wasCleaned ? 'CLEAN' : '';
       refs.cleanTag.style.display = payload.wasCleaned ? 'inline-block' : 'none';
       const labelMap = { punycode: 'IDN', ip_address: 'IP', insecure_http: 'HTTP' };
@@ -454,12 +454,12 @@
     }, LAUNCH_ANIM_MS);
   }
 
-  function openHeadlessPayload(payload, backgroundTab, animTarget, onFinish) {
+  function openHeadlessPayload(payload, backgroundTab, animTarget, onFinish, recordHistory) {
     const targetUrl = (payload.resolvedShort && payload.resolvedShort.finalUrl) || payload.url;
     if (!targetUrl) return;
     if (animTarget) animTarget.classList.add('launching');
     setTimeout(() => {
-      safeSendMessage({ type: 'OPEN_HEADLESS_LINK', url: targetUrl, raw: payload.raw, backgroundTab }, () => {
+      safeSendMessage({ type: 'OPEN_HEADLESS_LINK', url: targetUrl, raw: payload.raw, backgroundTab, recordHistory: recordHistory === true }, () => {
         if (animTarget) animTarget.classList.remove('launching');
         if (onFinish) onFinish();
       });

@@ -30,7 +30,7 @@
       refs.secTag.textContent = 'SCAN';
       const chip = document.createElement('span');
       chip.className = 'lens-hc-chip';
-      chip.textContent = 'Analyzing DL + RDAP + DNS…';
+      chip.textContent = 'Checking URL & domain…';
       refs.hcSec.appendChild(chip);
       return;
     }
@@ -46,7 +46,7 @@
       refs.hcSec.appendChild(s);
     };
     addChip(`${sec.label} (${sec.score}/100)`, sec.verdict === 'danger' ? 'danger' : sec.verdict === 'caution' ? 'warn' : 'ok');
-    addChip(`DL ${sec.dlPercent}%`, sec.dlPercent >= 60 ? 'danger' : sec.dlPercent >= 35 ? 'warn' : 'ok');
+    addChip(`Risk ${sec.dlPercent}%`, sec.dlPercent >= 60 ? 'danger' : sec.dlPercent >= 35 ? 'warn' : 'ok');
     if (sec.rdap && sec.rdap.available) {
       const regTxt = [sec.rdap.registrar, formatAgeShort(sec.rdap.ageDays)].filter(Boolean).join(' · ');
       if (regTxt) addChip(regTxt, sec.rdap.ageDays != null && sec.rdap.ageDays <= 30 ? 'danger' : 'ok');
@@ -56,27 +56,29 @@
     }
   }
 
-  function maybeAnalyzeSecurity(payload, onAnalyzed) {
+  function maybeAnalyzeSecurity(payload, onAnalyzed, source) {
     if (!payload || payload.kind !== 'url' || !payload.url || root.__instantScanSecurityCheck === false) return;
     if (payload.isShortener && !payload.resolvedShort) return;
     const targetUrl = (payload.resolvedShort && payload.resolvedShort.finalUrl) || payload.url;
-    if (payload.securityReport && payload._secTarget === targetUrl) return;
-    const cached = securityMemo.get(targetUrl);
+    const src = source === 'link' ? 'link' : 'qr';
+    const memoKey = `${src}:${targetUrl}`;
+    if (payload.securityReport && payload._secTarget === memoKey) return;
+    const cached = securityMemo.get(memoKey);
     if (cached) {
       payload.securityReport = cached;
-      payload._secTarget = targetUrl;
+      payload._secTarget = memoKey;
       onAnalyzed();
       return;
     }
-    if (payload._secChecking === targetUrl) return;
-    payload._secChecking = targetUrl;
-    safeSendMessage({ type: 'CHECK_LINK_SECURITY', url: targetUrl }, (res) => {
+    if (payload._secChecking === memoKey) return;
+    payload._secChecking = memoKey;
+    safeSendMessage({ type: 'CHECK_LINK_SECURITY', url: targetUrl, source: src }, (res) => {
       payload._secChecking = null;
       if (res && res.ok && res.report) {
         if (securityMemo.size > 150) securityMemo.clear();
-        securityMemo.set(targetUrl, res.report);
+        securityMemo.set(memoKey, res.report);
         payload.securityReport = res.report;
-        payload._secTarget = targetUrl;
+        payload._secTarget = memoKey;
         onAnalyzed();
       }
     });

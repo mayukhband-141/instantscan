@@ -1,6 +1,16 @@
 (function (root) {
   'use strict';
 
+  const payloadApi = root.InstantScanPayload || {};
+  const FALLBACK_SHORTENERS = new Set([
+    'bit.ly', 'tinyurl.com', 't.co', 'goo.gl', 'ow.ly', 'buff.ly',
+    'is.gd', 'v.gd', 'rb.gy', 'cutt.ly', 'shorturl.at', 'qrco.de',
+    'qr.codes', 'me-qr.com', 'lnkd.in', 'aka.ms', 's.id', 'rebrand.ly', 'tiny.cc',
+  ]);
+  const SHORTENER_HOSTS = payloadApi.SHORTENER_HOSTS || FALLBACK_SHORTENERS;
+  const isIpHost = payloadApi.isIpHost || ((h) => /^(\d{1,3}\.){3}\d{1,3}$/.test(h) || h.startsWith('['));
+  const isLocalHost = payloadApi.isLocalHost || ((h) => h === 'localhost' || h === '127.0.0.1' || h === '[::1]');
+
   const SUSPICIOUS_TLDS = new Set([
     'tk', 'ml', 'ga', 'cf', 'gq', 'xyz', 'top', 'click', 'loan', 'work',
     'zip', 'mov', 'cam', 'rest', 'icu', 'buzz', 'fit', 'monster', 'surf',
@@ -20,17 +30,25 @@
   ];
 
   const OFFICIAL_BRAND_DOMAINS = new Set([
-    'paypal.com', 'google.com', 'apple.com', 'microsoft.com', 'amazon.com',
-    'netflix.com', 'facebook.com', 'instagram.com', 'binance.com', 'coinbase.com',
-    'metamask.io', 'chase.com', 'wellsfargo.com', 'github.com', 'dropbox.com',
-    'docusign.com', 'adobe.com', 'whatsapp.com', 'telegram.org', 'steampowered.com',
-    'wikipedia.org', 'mozilla.org', 'cloudflare.com', 'youtube.com', 'linkedin.com',
+    'paypal.com', 'paypal.me', 'google.com', 'google.co.uk', 'google.co.in', 'youtu.be', 'youtube.com',
+    'apple.com', 'icloud.com', 'microsoft.com', 'live.com', 'office.com', 'azure.com',
+    'amazon.com', 'amazon.co.uk', 'amazon.in', 'netflix.com', 'facebook.com', 'fb.com',
+    'instagram.com', 'binance.com', 'coinbase.com', 'metamask.io', 'chase.com', 'wellsfargo.com',
+    'github.com', 'githubusercontent.com', 'dropbox.com', 'docusign.com', 'adobe.com',
+    'whatsapp.com', 'wa.me', 'telegram.org', 't.me', 'steampowered.com', 'steamcommunity.com',
+    'wikipedia.org', 'mozilla.org', 'cloudflare.com', 'linkedin.com',
   ]);
 
-  const SHORTENER_HOSTS = new Set([
-    'bit.ly', 'tinyurl.com', 't.co', 'goo.gl', 'ow.ly', 'buff.ly',
-    'is.gd', 'v.gd', 'rb.gy', 'cutt.ly', 'shorturl.at', 'qrco.de',
-    'qr.codes', 'me-qr.com', 'lnkd.in', 'aka.ms', 's.id', 'rebrand.ly', 'tiny.cc',
+  const MULTI_PART_TLDS = new Set([
+    'co.uk', 'org.uk', 'ac.uk', 'gov.uk', 'me.uk', 'net.uk',
+    'com.au', 'net.au', 'org.au', 'edu.au', 'gov.au',
+    'co.jp', 'or.jp', 'ne.jp', 'ac.jp', 'go.jp',
+    'co.in', 'net.in', 'org.in', 'gov.in', 'ac.in',
+    'com.br', 'org.br', 'net.br', 'gov.br',
+    'co.kr', 'or.kr', 'com.cn', 'net.cn', 'org.cn',
+    'com.mx', 'com.tw', 'org.tw', 'co.nz', 'org.nz',
+    'co.za', 'com.sg', 'com.hk', 'com.tr', 'com.ar', 'com.ua',
+    'github.io', 'vercel.app', 'netlify.app', 'pages.dev', 'herokuapp.com', 'blogspot.com', 'workers.dev',
   ]);
 
   const EXEC_EXT_RE = /\.(exe|apk|scr|bat|cmd|msi|ps1|vbs|hta|iso|dmg|jar|sh)$/i;
@@ -68,27 +86,37 @@
 
   function getRegistrableDomain(hostname) {
     const clean = (hostname || '').toLowerCase().replace(/^www\./, '');
+    if (isIpHost(clean)) return clean;
     const parts = clean.split('.').filter(Boolean);
     if (parts.length <= 2) return clean;
-    const twoPartTlds = new Set(['co.uk', 'org.uk', 'ac.uk', 'com.au', 'co.jp', 'co.in', 'com.br']);
     const lastTwo = parts.slice(-2).join('.');
-    if (twoPartTlds.has(lastTwo) && parts.length >= 3) {
+    if (MULTI_PART_TLDS.has(lastTwo) && parts.length >= 3) {
       return parts.slice(-3).join('.');
     }
     return lastTwo;
   }
 
-  function detectBrandImpersonation(host, pathAndQuery, regDomain) {
+  function normalizeHomoglyphs(str) {
+    return str.replace(/0/g, 'o').replace(/1/g, 'l').replace(/3/g, 'e').replace(/5/g, 's');
+  }
+
+  function detectBrandImpersonation(host, regDomain) {
     if (OFFICIAL_BRAND_DOMAINS.has(regDomain)) return 0;
     const hostLower = host.toLowerCase();
-    const pathLower = pathAndQuery.toLowerCase();
-    const labels = hostLower.split('.');
+    const labels = hostLower.split('.').filter(Boolean);
+    const hasKwInHost = PHISH_KEYWORDS.some((kw) => hostLower.includes(kw));
+
     for (const brand of BRANDS) {
-      if (hostLower.includes(brand) || pathLower.includes('/' + brand)) return 1;
       for (const lbl of labels) {
-        const normalized = lbl.replace(/0/g, 'o').replace(/1/g, 'l').replace(/3/g, 'e').replace(/5/g, 's');
-        if (lbl.length >= 4 && (normalized === brand || editDistanceAtMostOne(normalized, brand))) {
-          return 1;
+        const normalized = normalizeHomoglyphs(lbl);
+        const leetChanged = normalized !== lbl;
+        const tokens = normalized.split('-').filter(Boolean);
+        for (const tok of tokens) {
+          if (tok === brand) return 1;
+          if (hasKwInHost && (tok.startsWith(brand) || tok.endsWith(brand))) return 1;
+          if ((brand.length >= 6 || leetChanged) && tok.length >= 4 && editDistanceAtMostOne(tok, brand)) {
+            return 1;
+          }
         }
       }
     }
@@ -104,8 +132,8 @@
     const labels = host.split('.').filter(Boolean);
     const tld = labels.length > 1 ? labels[labels.length - 1] : '';
     const regDomain = getRegistrableDomain(host);
-    const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
-    const isIp = !isLocal && (/^(\d{1,3}\.){3}\d{1,3}$/.test(host) || host.startsWith('['));
+    const local = isLocalHost(host);
+    const isIp = !local && isIpHost(host);
     const isPunycode = labels.some((l) => l.startsWith('xn--')) ? 1 : 0;
 
     const hostDigits = (host.match(/\d/g) || []).length;
@@ -120,7 +148,7 @@
     }
 
     const tldRisk = SUSPICIOUS_TLDS.has(tld) ? 1 : MEDIUM_TLDS.has(tld) ? 0.5 : 0;
-    const brandImp = detectBrandImpersonation(host, pathAndQuery, regDomain);
+    const brandImp = detectBrandImpersonation(host, regDomain);
     const cleanHost = host.replace(/^www\./, '');
 
     return [
@@ -136,12 +164,12 @@
       Math.min(1, specialCount / 8),                                    // 9: specialCharNorm
       urlStr.includes('@') ? 1 : 0,                                     // 10: hasAtSign
       path.includes('//') ? 1 : 0,                                      // 11: hasDoubleSlashPath
-      parsed.protocol === 'http:' && !isLocal ? 1 : 0,                  // 12: isHttp
+      parsed.protocol === 'http:' && !local ? 1 : 0,                    // 12: isHttp
       isIp ? 1 : 0,                                                     // 13: isIpHost
       isPunycode,                                                       // 14: isPunycode
       parsed.port && parsed.port !== '80' && parsed.port !== '443' ? 1 : 0, // 15: nonStdPort
-      Math.min(1, shannonEntropy(host) / 4.5),                          // 16: hostEntropyNorm
-      Math.min(1, shannonEntropy(pathAndQuery) / 5.0),                  // 17: pathEntropyNorm
+      Math.min(1, shannonEntropy(host) / 4.8),                          // 16: hostEntropyNorm
+      Math.min(1, shannonEntropy(pathAndQuery) / 5.2),                  // 17: pathEntropyNorm
       tldRisk,                                                          // 18: suspiciousTld
       Math.min(1, kwHits / 3),                                          // 19: phishKeywordRatio
       brandImp,                                                         // 20: brandImpersonation
@@ -151,34 +179,22 @@
     ];
   }
 
-  // Calibrated 24 -> 12 -> 6 -> 1 MLP weights for phishing & malicious URL classification
+  // Hand-tuned heuristic 24 -> 12 -> 6 -> 1 MLP weights for phishing & malicious URL scoring
   const W1 = [
-    // N0: Brand impersonation + keyword harvesting
     [0.2, 0.3, 0.1, 0.1, 0.6, 0.3, 0.5, 0.2, 0.1, 0.2, 0.8, 0.3, 0.5, 0.4, 0.9, 0.2, 0.2, 0.1, 0.8, 1.5, 2.6, 0.1, -2.5, 0.3],
-    // N1: Insecure HTTP + credential / form lures
     [0.2, 0.1, 0.2, 0.2, 0.2, 0.1, 0.2, 0.3, 0.2, 0.3, 0.7, 0.2, 2.2, 1.1, 0.6, 0.8, 0.1, 0.1, 0.6, 1.4, 0.9, 0.2, -1.8, 0.7],
-    // N2: Raw IP / non-standard port / executable payload
     [0.1, 0.0, 0.3, 0.1, 0.0, 0.2, 0.0, 0.9, 0.2, 0.2, 0.5, 0.4, 0.9, 2.5, 0.3, 1.5, 0.1, 0.2, 0.4, 0.8, 0.3, 0.0, -2.0, 2.2],
-    // N3: Punycode / IDN homograph + suspicious TLD
     [0.1, 0.3, 0.1, 0.1, 0.3, 0.2, 0.3, 0.2, 0.1, 0.2, 0.4, 0.2, 0.4, 0.2, 2.6, 0.3, 0.5, 0.1, 1.4, 0.9, 1.2, 0.0, -2.2, 0.3],
-    // N4: High entropy / obfuscated long URL
     [0.9, 0.7, 0.8, 0.7, 0.8, 0.6, 0.7, 0.8, 0.7, 0.9, 1.2, 0.8, 0.3, 0.4, 0.4, 0.3, 0.9, 0.8, 0.7, 0.7, 0.5, 0.2, -1.6, 0.5],
-    // N5: Malware / executable download lure
     [0.2, 0.1, 0.5, 0.2, 0.2, 0.1, 0.2, 0.4, 0.3, 0.3, 0.3, 0.4, 0.8, 1.2, 0.3, 0.9, 0.3, 0.3, 0.8, 0.4, 0.4, 0.3, -1.8, 2.8],
-    // N6: Subdomain + hyphen spoofing
-    [0.3, 0.6, 0.1, 0.1, 1.6, 1.1, 1.5, 0.5, 0.1, 0.2, 0.5, 0.2, 0.4, 0.1, 0.5, 0.2, 0.4, 0.1, 0.9, 0.9, 1.3, 0.1, -2.0, 0.2],
-    // N7: Shortener / redirect uncertainty
+    [0.3, 0.5, 0.1, 0.1, 1.4, 0.9, 1.3, 0.5, 0.1, 0.2, 0.5, 0.2, 0.4, 0.1, 0.5, 0.2, 0.3, 0.1, 0.9, 1.0, 1.4, 0.1, -2.0, 0.2],
     [0.0, 0.0, 0.1, 0.1, 0.0, 0.0, 0.0, 0.1, 0.2, 0.1, 0.3, 0.2, 0.4, 0.2, 0.2, 0.1, 0.1, 0.1, 0.4, 0.3, 0.2, 1.5, -1.2, 0.3],
-    // N8: Benign well-known HTTPS dampening neuron
     [-0.4, -0.3, -0.2, -0.2, -0.5, -0.3, -0.4, -0.5, -0.2, -0.4, -1.0, -0.5, -1.5, -1.5, -1.5, -1.0, -0.3, -0.2, -1.2, -0.8, -1.8, -0.3, 2.8, -1.5],
-    // N9: Clean standard HTTPS dampening neuron
-    [-0.3, -0.2, -0.2, -0.1, -0.3, -0.2, -0.3, -0.4, -0.2, -0.3, -0.8, -0.4, -1.2, -1.2, -1.2, -0.8, -0.2, -0.2, -0.9, -0.9, -1.4, -0.2, 1.2, -1.2],
-    // N10: @ credential trick + double slash redirect
+    [-0.2, -0.1, -0.1, -0.1, -0.2, -0.1, -0.2, -0.4, -0.2, -0.3, -0.8, -0.4, -1.2, -1.2, -1.2, -0.8, -0.1, -0.1, -0.9, -0.9, -1.4, -0.2, 1.2, -1.2],
     [0.3, 0.2, 0.3, 0.2, 0.3, 0.2, 0.2, 0.2, 0.2, 0.8, 2.5, 1.8, 0.6, 0.5, 0.4, 0.4, 0.2, 0.2, 0.5, 0.8, 0.7, 0.1, -1.5, 0.4],
-    // N11: Suspicious TLD + phishing keywords
     [0.2, 0.3, 0.2, 0.2, 0.5, 0.3, 0.4, 0.4, 0.2, 0.3, 0.4, 0.2, 0.5, 0.2, 0.6, 0.3, 0.4, 0.2, 2.1, 1.7, 1.1, 0.1, -2.0, 0.6],
   ];
-  const B1 = [-1.1, -0.9, -1.2, -1.1, -1.4, -1.2, -1.1, -0.7, 0.6, 0.8, -1.1, -1.0];
+  const B1 = [-1.1, -0.9, -1.2, -1.1, -2.0, -1.2, -1.6, -0.7, 0.6, 1.4, -1.1, -1.0];
 
   const W2 = [
     [1.4, 0.9, 0.5, 0.7, 0.6, 0.4, 1.1, 0.2, -1.2, -0.9, 0.8, 1.3],
@@ -231,7 +247,7 @@
           brandImpersonation: features[20] > 0.5,
           suspiciousTld: features[18] > 0.5,
           phishKeywords: features[19] > 0.3,
-          highEntropy: features[16] > 0.78 || features[17] > 0.82,
+          highEntropy: features[16] > 0.85 || features[17] > 0.88,
           isTrustedDomain: features[22] > 0.5,
           hasExecutableExt: features[23] > 0.5,
           hasAtSign: features[10] > 0.5,
