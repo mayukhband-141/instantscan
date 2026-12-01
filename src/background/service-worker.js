@@ -211,6 +211,19 @@ async function handleResolveShortUrl(msg) {
   return result;
 }
 
+let defaultFaviconB64 = null;
+
+async function fetchFaviconBase64(pageUrl) {
+  const favUrl = `${chrome.runtime.getURL('/_favicon/')}?pageUrl=${encodeURIComponent(pageUrl)}&size=32`;
+  const res = await fetch(favUrl);
+  if (!res.ok) return null;
+  const buf = new Uint8Array(await res.arrayBuffer());
+  if (buf.length < 20) return null;
+  let bin = '';
+  for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+  return btoa(bin);
+}
+
 async function handleGetFavicon(msg) {
   const urlStr = String(msg.url || '');
   let origin;
@@ -223,16 +236,17 @@ async function handleGetFavicon(msg) {
   }
 
   if (faviconCache.has(origin)) return faviconCache.get(origin);
-  const favUrl = `${chrome.runtime.getURL('/_favicon/')}?pageUrl=${encodeURIComponent(origin)}&size=32`;
   try {
-    const res = await fetch(favUrl);
-    if (!res.ok) return { ok: false };
-    const buf = new Uint8Array(await res.arrayBuffer());
-    if (buf.length < 20) return { ok: false };
-    let bin = '';
-    for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
-    const dataUrl = `data:image/png;base64,${btoa(bin)}`;
-    const out = { ok: true, dataUrl };
+    if (defaultFaviconB64 === null) {
+      defaultFaviconB64 = (await fetchFaviconBase64('https://nonexistent-fallback-probe.invalid')) || '';
+    }
+    const b64 = await fetchFaviconBase64(origin);
+    if (!b64 || b64 === defaultFaviconB64) {
+      const miss = { ok: false };
+      faviconCache.set(origin, miss);
+      return miss;
+    }
+    const out = { ok: true, dataUrl: `data:image/png;base64,${b64}` };
     if (faviconCache.size >= 100) faviconCache.clear();
     faviconCache.set(origin, out);
     return out;

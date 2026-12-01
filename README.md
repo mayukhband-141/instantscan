@@ -2,6 +2,8 @@
 
 A lightweight Manifest V3 browser extension that works like Google Lens for QR codes: hover over any QR code on a webpage to draw its corner outline and preview its link, then click/tap the outline (or press `Enter`) to jump straight to it.
 
+![InstantScan hover preview](assets/preview.png)
+
 ## Features
 
 - **Instant Hover Lens UI**: Draws corner brackets around the exact QR quadrilateral and displays a floating link pill right below it with site favicon cue.
@@ -27,13 +29,14 @@ A lightweight Manifest V3 browser extension that works like Google Lens for QR c
 
 No build step is required.
 
-1. Clone this repository:
+1. Download the latest `instantscan-v*.zip` from [GitHub Releases](https://github.com/mayukhband-141/instantscan/releases) and unzip it — **or** clone this repository:
    ```bash
    git clone https://github.com/mayukhband-141/instantscan.git
    ```
 2. Open `chrome://extensions` (or `edge://extensions`) in a Chromium browser.
 3. Enable **Developer mode**.
-4. Click **Load unpacked** and select the cloned `instantscan` folder.
+4. Click **Load unpacked** and select the unzipped / cloned `instantscan` folder.
+5. *(Optional)* Toggle **Allow access to file URLs** on the InstantScan card if you want hover scanning on local `file://` pages/images. For Chrome's built-in PDF viewer (where content scripts cannot inject), screenshot the QR (`Win+Shift+S`) and press `Ctrl+V` inside the popup.
 
 ## Shortcuts
 
