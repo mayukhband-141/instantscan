@@ -64,20 +64,11 @@
     const bitmap = await captureTabBitmap(tab);
     try {
       const qrs = await scanViewportGrid(bitmap, bitmap.width, bitmap.height);
-      const scalePt = (p) => ({ x: p.x / dpr, y: p.y / dpr });
       return {
         ok: true,
         dpr,
         url: tab ? tab.url : '',
-        qrs: qrs.map((q) => ({
-          data: q.data,
-          corners: {
-            topLeft: scalePt(q.corners.topLeft),
-            topRight: scalePt(q.corners.topRight),
-            bottomRight: scalePt(q.corners.bottomRight),
-            bottomLeft: scalePt(q.corners.bottomLeft),
-          },
-        })),
+        qrs: qrs.map((q) => ({ data: q.data, corners: scaleCorners(q.corners, dpr) })),
       };
     } finally {
       bitmap.close();
@@ -164,31 +155,92 @@
     }
   }
 
+  function scaleCorners(corners, dpr) {
+    const scalePt = (p) => ({ x: p.x / dpr, y: p.y / dpr });
+    return {
+      topLeft: scalePt(corners.topLeft),
+      topRight: scalePt(corners.topRight),
+      bottomRight: scalePt(corners.bottomRight),
+      bottomLeft: scalePt(corners.bottomLeft),
+    };
+  }
+
+  async function locateVisibleQRs(tab, dpr, targetPayloads) {
+    if (!tab || !tab.active || typeof tab.windowId !== 'number') return [];
+    const safeDpr = Math.max(0.5, Number(dpr) || 1);
+    const bitmap = await captureTabBitmap(tab);
+    try {
+      let found = await decodeQRsAsync(bitmap, bitmap.width, bitmap.height, { mayHaveAlpha: false, maxResults: 8 });
+      const wantSet = new Set((targetPayloads || []).filter(Boolean));
+      const allMatched = wantSet.size > 0 && Array.from(wantSet).every((p) => found.some((f) => f && f.data === p));
+      if (!allMatched) {
+        found = await scanViewportGrid(bitmap, bitmap.width, bitmap.height);
+      }
+      return (found || []).map((q) => ({ data: q.data, corners: scaleCorners(q.corners, safeDpr) }));
+    } finally {
+      bitmap.close();
+    }
+  }
+
+  function attachScreenCorners(qrs, screenQrs) {
+    const unused = (screenQrs || []).slice();
+    return (qrs || []).map((item) => {
+      const idx = unused.findIndex((u) => u && u.data === item.data);
+      if (idx === -1) return { ...item };
+      const picked = unused.splice(idx, 1)[0];
+      return { ...item, screenCorners: picked.corners };
+    });
+  }
+
+  async function handleLocatePdfQrs(msg, sender) {
+    const tab = (sender && sender.tab) || (await getActiveTab(msg && msg.tabId));
+    try {
+      const locations = await locateVisibleQRs(tab, msg && msg.dpr, msg && msg.payloads);
+      return { ok: true, locations };
+    } catch (_) {
+      return { ok: false, locations: [] };
+    }
+  }
+
   async function handleScanPdfTab(msg, sender) {
     const pdfUrl = String((msg && msg.url) || (sender && sender.tab && sender.tab.url) || '').trim();
     if (!/^(https?|file):\/\//i.test(pdfUrl)) return { ok: false, error: 'unsupported_url' };
     const mode = msg && msg.mode === 'manual' ? 'manual' : 'auto';
 
+    let res = null;
     const cachedFull = pdfScanCache.get(`manual:${pdfUrl}`);
-    if (cachedFull && Date.now() - cachedFull.ts < PDF_CACHE_TTL_MS) return cachedFull.data;
-    if (mode === 'auto') {
+    if (cachedFull && Date.now() - cachedFull.ts < PDF_CACHE_TTL_MS) res = cachedFull.data;
+    else if (mode === 'auto') {
       const cachedAuto = pdfScanCache.get(`auto:${pdfUrl}`);
-      if (cachedAuto && Date.now() - cachedAuto.ts < PDF_CACHE_TTL_MS) return cachedAuto.data;
+      if (cachedAuto && Date.now() - cachedAuto.ts < PDF_CACHE_TTL_MS) res = cachedAuto.data;
     }
 
-    await ensureOffscreenPdfDoc();
-    const res = await chrome.runtime.sendMessage({
-      target: 'offscreen',
-      type: 'OFFSCREEN_SCAN_PDF',
-      url: pdfUrl,
-      mode,
-    });
-    if (res && res.ok) {
-      if (pdfScanCache.size >= 40) pdfScanCache.clear();
-      const cacheKey = `${res.isLarge ? 'auto' : 'manual'}:${pdfUrl}`;
-      pdfScanCache.set(cacheKey, { ts: Date.now(), data: res });
+    if (!res) {
+      await ensureOffscreenPdfDoc();
+      res = await chrome.runtime.sendMessage({
+        target: 'offscreen',
+        type: 'OFFSCREEN_SCAN_PDF',
+        url: pdfUrl,
+        mode,
+      });
+      if (res && res.ok) {
+        if (pdfScanCache.size >= 40) pdfScanCache.clear();
+        const cacheKey = `${res.isLarge ? 'auto' : 'manual'}:${pdfUrl}`;
+        pdfScanCache.set(cacheKey, { ts: Date.now(), data: res });
+      }
     }
-    return res || { ok: false, error: 'offscreen_no_response' };
+
+    if (!res) return { ok: false, error: 'offscreen_no_response' };
+    if (res.ok && !res.isLarge && Array.isArray(res.qrs) && res.qrs.length > 0 && msg && msg.locate !== false) {
+      const tab = (sender && sender.tab) || (await getActiveTab(msg && msg.tabId));
+      if (tab && tab.active) {
+        try {
+          const locs = await locateVisibleQRs(tab, msg.dpr, res.qrs.map((q) => q.data));
+          return { ...res, qrs: attachScreenCorners(res.qrs, locs) };
+        } catch (_) {}
+      }
+    }
+    return res;
   }
 
   root.InstantScanCapture = {
@@ -197,6 +249,7 @@
     handleScanViewportAll,
     handleOpenTabSnip,
     handleGetSnipCapture,
+    handleLocatePdfQrs,
     handleScanPdfTab,
     handleCommand,
   };

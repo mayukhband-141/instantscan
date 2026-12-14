@@ -12,6 +12,7 @@ const {
   handleScanViewportAll,
   handleOpenTabSnip,
   handleGetSnipCapture,
+  handleLocatePdfQrs,
   handleScanPdfTab,
   handleCommand,
 } = self.InstantScanCapture;
@@ -391,6 +392,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     SCAN_VIEWPORT_ALL: () => handleScanViewportAll(msg, sender),
     OPEN_TAB_SNIP: () => handleOpenTabSnip(msg),
     GET_SNIP_CAPTURE: async () => handleGetSnipCapture(),
+    LOCATE_PDF_QRS: () => handleLocatePdfQrs(msg, sender),
     SCAN_PDF_TAB: async () => {
       const res = await handleScanPdfTab(msg, sender);
       if (res && res.ok && Array.isArray(res.qrs) && res.qrs.length > 0) {
