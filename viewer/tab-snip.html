@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>InstantScan · Snip &amp; File Scanner</title>
+  <link rel="stylesheet" href="tab-snip.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="dot">QR</span>
+      <span>Snip &amp; Local Scanner</span>
+      <span class="status-pill" id="statusPill">Drag over a QR or drop an image</span>
+    </div>
+    <div class="actions">
+      <div class="pdf-pager" id="pdfPager" style="display:none;">
+        <button type="button" class="btn" id="btnPrevPage">‹</button>
+        <span class="page-info" id="pageInfo">1 / 1</span>
+        <button type="button" class="btn" id="btnNextPage">›</button>
+      </div>
+      <button type="button" class="btn" id="btnScanAll">Auto-Scan Page</button>
+      <label class="btn" for="localFileInput">Choose File (PDF / Image)</label>
+      <input type="file" id="localFileInput" accept="image/*,.svg,.pdf" hidden />
+    </div>
+  </header>
+
+  <main class="stage" id="stage">
+    <div class="canvas-wrap" id="canvasWrap">
+      <canvas id="snapCanvas"></canvas>
+      <div class="selection-box" id="selBox"></div>
+      <div class="hit-layer" id="hitLayer"></div>
+    </div>
+    <div class="empty-msg" id="emptyMsg">
+      Drop a local <b>PDF</b>, <b>PNG/JPG</b>, or <b>SVG</b> here — or click <b>Choose File</b> to scan directly.
+    </div>
+  </main>
+
+  <footer class="result-bar" id="resultBar" style="display:none;">
+    <div class="result-info">
+      <span class="result-kind" id="resKind">QR</span>
+      <span class="result-text" id="resText"></span>
+    </div>
+    <div class="result-actions" id="resActions"></div>
+  </footer>
+
+  <script src="../vendor/jsQR.js"></script>
+  <script src="../src/shared/payload.js"></script>
+  <script src="../src/shared/qr-decode.js"></script>
+  <script src="../src/shared/pdf-scan.js"></script>
+  <script src="tab-snip.js"></script>
+</body>
+</html>

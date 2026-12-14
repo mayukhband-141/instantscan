@@ -23,6 +23,27 @@
     </label>
   </div>
 
+  <div class="section notice-warn" id="fileAccessSection" style="display:none;">
+    <div class="notice-text">
+      <b>Local file access is off</b>
+      <span>Enable "Allow access to file URLs" to scan open <code>file://</code> PDFs &amp; images directly, or pick an image file below.</span>
+    </div>
+    <div class="notice-actions">
+      <button type="button" class="mini-btn warn" id="btnEnableFileAccess">Enable File Access</button>
+      <button type="button" class="mini-btn" id="btnOpenSnipPage">Open File Scanner</button>
+    </div>
+  </div>
+
+  <div class="section notice-info" id="pdfSection" style="display:none;">
+    <div class="row-between">
+      <div class="notice-text">
+        <b>PDF Viewer detected</b>
+        <span>Hover is blocked by PDFs — use <b>Scan View</b> or <b>Snip</b>.</span>
+      </div>
+      <button type="button" class="hist-open-btn" id="btnScanPdfNow">Scan View</button>
+    </div>
+  </div>
+
   <div class="section" id="siteSection" style="display:none;">
     <div class="row-between">
       <span class="site-host" id="siteHost"></span>
@@ -31,16 +52,17 @@
   </div>
 
   <div class="section">
-    <div class="label">Quick Scan</div>
-    <div class="grid-3">
+    <div class="label">Quick Scan · or Drop PDF / Image</div>
+    <div class="grid-4">
       <button type="button" class="seg-btn" id="btnSpotlight">Spotlight<span class="tool-sub">Alt+Q</span></button>
       <button type="button" class="seg-btn" id="btnSnip">Snip<span class="tool-sub">Alt+S</span></button>
-      <button type="button" class="seg-btn" id="btnPaste">Paste QR<span class="tool-sub">Ctrl+V</span></button>
+      <button type="button" class="seg-btn" id="btnPaste">Paste<span class="tool-sub">Ctrl+V</span></button>
+      <button type="button" class="seg-btn" id="btnPickFile">File<span class="tool-sub">PDF / Img</span></button>
     </div>
   </div>
 
   <div class="section" id="pasteSection" style="display:none;">
-    <div class="label">Clipboard Scan</div>
+    <div class="label" id="scanResultLabel">Scan Result</div>
     <div id="pasteBody"></div>
   </div>
 
@@ -116,7 +138,9 @@
   <script src="../src/shared/payload.js"></script>
   <script src="../src/shared/history.js"></script>
   <script src="../src/shared/qr-decode.js"></script>
+  <script src="../src/shared/pdf-scan.js"></script>
   <script src="history-ui.js"></script>
+  <script src="scan-ui.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

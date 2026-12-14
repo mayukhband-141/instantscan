@@ -6,8 +6,23 @@
   "permissions": [
     "storage",
     "contextMenus",
-    "favicon"
+    "favicon",
+    "activeTab"
   ],
+  "commands": {
+    "spotlight-scan": {
+      "suggested_key": {
+        "default": "Alt+Shift+Q"
+      },
+      "description": "Scan visible page or PDF for QR codes"
+    },
+    "snip-scan": {
+      "suggested_key": {
+        "default": "Alt+Shift+S"
+      },
+      "description": "Snip a QR code on the current page or PDF"
+    }
+  },
   "host_permissions": [
     "<all_urls>"
   ],

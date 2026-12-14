@@ -362,49 +362,54 @@
     return [];
   }
 
+  async function runGridPass(source, srcW, srcH, tileSize, tileScale, crisp, target) {
+    const tileW = Math.min(srcW, tileSize);
+    const tileH = Math.min(srcH, tileSize);
+    const stepX = Math.max(110, Math.round(tileW * 0.58));
+    const stepY = Math.max(110, Math.round(tileH * 0.58));
+
+    const xs = [];
+    for (let x = 0; x < srcW; x += stepX) {
+      xs.push(Math.min(x, Math.max(0, srcW - tileW)));
+      if (x + tileW >= srcW) break;
+    }
+    const ys = [];
+    for (let y = 0; y < srcH; y += stepY) {
+      ys.push(Math.min(y, Math.max(0, srcH - tileH)));
+      if (y + tileH >= srcH) break;
+    }
+
+    for (const ty of ys) {
+      for (const tx of xs) {
+        const cw = Math.min(tileW, srcW - tx);
+        const ch = Math.min(tileH, srcH - ty);
+        if (cw < 32 || ch < 32) continue;
+        const tilePad = 24;
+        const effScale = tileScale || (Math.max(cw, ch) > 800 ? 800 / Math.max(cw, ch) : 1);
+        const work = renderPadded(source, tx, ty, cw, ch, effScale, '#ffffff', tilePad, Boolean(crisp));
+        const tileHits = scanCanvasMulti(
+          work.canvas,
+          work.ctx,
+          '#ffffff',
+          (p) => ({ x: tx + (p.x - tilePad) / effScale, y: ty + (p.y - tilePad) / effScale }),
+          4
+        );
+        if (tileHits.length > 0) dedupeMerge(target, tileHits);
+      }
+    }
+  }
+
   async function scanViewportGrid(source, srcW, srcH) {
     const all = await decodeQRsAsync(source, srcW, srcH, { mayHaveAlpha: false, maxResults: 8 });
     const maxDim = Math.max(srcW, srcH);
-    const tileSizes = [
-      Math.max(320, Math.round(maxDim * 0.45)),
-      Math.max(240, Math.round(maxDim * 0.26)),
-    ];
 
-    for (const tileSize of tileSizes) {
-      const tileW = Math.min(srcW, tileSize);
-      const tileH = Math.min(srcH, tileSize);
-      const stepX = Math.max(140, Math.round(tileW * 0.58));
-      const stepY = Math.max(140, Math.round(tileH * 0.58));
+    await runGridPass(source, srcW, srcH, Math.max(320, Math.round(maxDim * 0.45)), 0, false, all);
+    await runGridPass(source, srcW, srcH, Math.max(240, Math.round(maxDim * 0.26)), 0, false, all);
 
-      const xs = [];
-      for (let x = 0; x < srcW; x += stepX) {
-        xs.push(Math.min(x, Math.max(0, srcW - tileW)));
-        if (x + tileW >= srcW) break;
-      }
-      const ys = [];
-      for (let y = 0; y < srcH; y += stepY) {
-        ys.push(Math.min(y, Math.max(0, srcH - tileH)));
-        if (y + tileH >= srcH) break;
-      }
-
-      for (const ty of ys) {
-        for (const tx of xs) {
-          const cw = Math.min(tileW, srcW - tx);
-          const ch = Math.min(tileH, srcH - ty);
-          if (cw < 32 || ch < 32) continue;
-          const tilePad = 24;
-          const tileScale = Math.max(cw, ch) > 800 ? 800 / Math.max(cw, ch) : 1;
-          const work = renderPadded(source, tx, ty, cw, ch, tileScale, '#ffffff', tilePad, false);
-          const tileHits = scanCanvasMulti(
-            work.canvas,
-            work.ctx,
-            '#ffffff',
-            (p) => ({ x: tx + (p.x - tilePad) / tileScale, y: ty + (p.y - tilePad) / tileScale }),
-            4
-          );
-          if (tileHits.length > 0) dedupeMerge(all, tileHits);
-        }
-      }
+    // Rescue pass for small/dense QRs on posters or zoomed-out PDFs
+    if (all.length === 0) {
+      const fineSize = Math.max(150, Math.round(maxDim * 0.16));
+      await runGridPass(source, srcW, srcH, fineSize, 2, true, all);
     }
 
     return all;

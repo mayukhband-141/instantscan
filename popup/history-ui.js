@@ -13,6 +13,8 @@
     hover: 'Hover',
     spotlight: 'Spotlight',
     snip: 'Snip',
+    pdf: 'PDF',
+    capture: 'Page',
     paste: 'Paste',
     context: 'Image',
     preview: 'Preview',

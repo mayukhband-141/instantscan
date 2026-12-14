@@ -1,8 +1,8 @@
 'use strict';
 
 const { classifyPayload } = window.InstantScanPayload;
-const { decodeQRsAsync } = window.InstantScanDecode;
 const { appendUrlActionButtons, renderHistoryView } = window.InstantScanPopupHistory;
+const { showScanMessage, showScanResults, decodePdfSource, decodeImageBlob, readClipboardImage } = window.InstantScanPopupScan;
 
 const enabledToggle = document.getElementById('enabledToggle');
 const cleanTrackingToggle = document.getElementById('cleanTrackingToggle');
@@ -12,10 +12,17 @@ const headlessEndpointInput = document.getElementById('headlessEndpointInput');
 const siteSection = document.getElementById('siteSection');
 const siteHostEl = document.getElementById('siteHost');
 const siteMuteBtn = document.getElementById('siteMuteBtn');
+const fileAccessSection = document.getElementById('fileAccessSection');
+const btnEnableFileAccess = document.getElementById('btnEnableFileAccess');
+const btnOpenSnipPage = document.getElementById('btnOpenSnipPage');
+const pdfSection = document.getElementById('pdfSection');
+const btnScanPdfNow = document.getElementById('btnScanPdfNow');
 const btnSpotlight = document.getElementById('btnSpotlight');
 const btnSnip = document.getElementById('btnSnip');
 const btnPaste = document.getElementById('btnPaste');
+const btnPickFile = document.getElementById('btnPickFile');
 const pasteSection = document.getElementById('pasteSection');
+const scanResultLabel = document.getElementById('scanResultLabel');
 const pasteBody = document.getElementById('pasteBody');
 const btnToggleShare = document.getElementById('btnToggleShare');
 const sharePanel = document.getElementById('sharePanel');
@@ -38,6 +45,7 @@ let cleanTracking = true;
 let currentHistory = [];
 let currentLastScan = null;
 let currentFilter = 'all';
+let fileAccessAllowed = true;
 
 function renderOpenMode(mode) {
   modeNewTab.classList.toggle('active', mode !== 'same_tab');
@@ -79,96 +87,15 @@ function renderHistory(history, lastScan) {
   );
 }
 
-function showPasteMessage(text, isError) {
-  pasteSection.style.display = 'block';
-  pasteBody.textContent = '';
-  const el = document.createElement('div');
-  el.className = isError ? 'paste-err' : 'paste-text';
-  el.textContent = text;
-  pasteBody.appendChild(el);
+function refreshHistoryFromStorage() {
+  chrome.storage.local.get({ history: [], lastScan: null }, (s) => renderHistory(s.history, s.lastScan));
 }
 
-function showPasteResult(payload) {
-  pasteSection.style.display = 'block';
-  pasteBody.textContent = '';
-  const card = document.createElement('div');
-  card.className = 'paste-card';
-
-  const top = document.createElement('div');
-  top.className = 'paste-top';
-  const txt = document.createElement('div');
-  txt.className = payload.kind === 'blocked' ? 'paste-err' : 'paste-text';
-  txt.textContent = payload.kind === 'blocked' ? `Blocked: ${payload.raw}` : payload.host + (payload.path || '');
-  txt.title = payload.url || payload.raw;
-  top.appendChild(txt);
-
-  const bottom = document.createElement('div');
-  bottom.className = 'hist-bottom';
-  const secBtns = document.createElement('div');
-  secBtns.className = 'hist-btns';
-  const primarySlot = document.createElement('div');
-  const copyVal = (payload.structured && (payload.structured.password || payload.structured.secret)) || payload.url || payload.raw;
-
-  const copyBtn = document.createElement('button');
-  copyBtn.type = 'button';
-  copyBtn.className = 'hist-btn';
-  copyBtn.textContent = 'Copy';
-  copyBtn.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(copyVal);
-      copyBtn.textContent = 'Copied';
-      setTimeout(() => { copyBtn.textContent = 'Copy'; }, 900);
-    } catch (_) {}
-  });
-  secBtns.appendChild(copyBtn);
-
-  if (payload.kind === 'url' && payload.url) {
-    appendUrlActionButtons(secBtns, primarySlot, payload, card);
-  }
-
-  bottom.append(secBtns, primarySlot);
-  card.append(top, bottom);
-  pasteBody.appendChild(card);
-}
-
-async function decodeImageBlob(blob) {
-  const bitmap = await createImageBitmap(blob);
-  try {
-    const qrs = await decodeQRsAsync(bitmap, bitmap.width, bitmap.height, { mayHaveAlpha: true });
-    if (!qrs || qrs.length === 0) {
-      showPasteMessage('No QR code found in pasted image', true);
-      return;
-    }
-    const payload = classifyPayload(qrs[0].data, { cleanTracking });
-    showPasteResult(payload);
-    chrome.runtime.sendMessage({ type: 'RECORD_SCAN', raw: qrs[0].data, source: 'paste', visited: false }, () => {
-      if (chrome.runtime.lastError) return;
-      chrome.storage.local.get({ history: [], lastScan: null }, (s) => renderHistory(s.history, s.lastScan));
-    });
-  } finally {
-    bitmap.close();
-  }
-}
-
-async function readClipboardImage() {
-  if (!navigator.clipboard || typeof navigator.clipboard.read !== 'function') {
-    showPasteMessage('Press Ctrl+V to paste an image', true);
-    return;
-  }
-  try {
-    const items = await navigator.clipboard.read();
-    for (const item of items) {
-      const imgType = item.types.find((t) => t.startsWith('image/'));
-      if (imgType) {
-        await decodeImageBlob(await item.getType(imgType));
-        return;
-      }
-    }
-    showPasteMessage('No image in clipboard (use Win+Shift+S first)', true);
-  } catch (_) {
-    showPasteMessage('Press Ctrl+V to paste an image', true);
-  }
-}
+const scanCtx = {
+  els: { pasteSection, scanResultLabel, pasteBody },
+  getCleanTracking: () => cleanTracking,
+  refreshHistory: refreshHistoryFromStorage,
+};
 
 function renderShareQr(text) {
   const val = String(text || '').trim();
@@ -186,15 +113,114 @@ function renderShareQr(text) {
   }
 }
 
-async function triggerActiveTabAction(type) {
+function isFileUrl(url) {
+  return /^file:\/\//i.test(String(url || ''));
+}
+
+function isPdfUrl(url) {
+  return /\.pdf(?:$|[?#])/i.test(String(url || ''));
+}
+
+async function scanActiveTabInPopup(triggerBtn, tab) {
+  const prevHtml = triggerBtn ? triggerBtn.innerHTML : '';
+  if (triggerBtn) {
+    triggerBtn.disabled = true;
+    triggerBtn.textContent = 'Scanning…';
+  }
+  const pdfTab = isPdfUrl(tab && tab.url);
+  const src = pdfTab ? 'pdf' : 'capture';
+  const label = pdfTab ? 'PDF Scan' : 'Page Scan';
+
   try {
-    const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-    const tab = tabs && tabs[0];
-    if (!tab || typeof tab.id !== 'number') return;
+    if (pdfTab && tab && tab.url) {
+      if (isFileUrl(tab.url) && !fileAccessAllowed) {
+        if (fileAccessSection) fileAccessSection.style.display = 'block';
+        showScanMessage(scanCtx.els, 'Enable "Allow access to file URLs" or click Open File Scanner to drop this PDF directly.', true, label);
+        return;
+      }
+      try {
+        await decodePdfSource({ url: tab.url }, label, scanCtx, (p, tot) => {
+          if (triggerBtn) triggerBtn.textContent = tot > 1 ? `Page ${p}/${tot}` : 'Scanning…';
+        });
+        return;
+      } catch (_) {
+        // Fallback to screenshot capture for auth-gated or dynamically streamed PDFs
+      }
+    }
+
+    const res = await chrome.runtime.sendMessage({
+      type: 'SCAN_VIEWPORT_ALL',
+      tabId: tab && tab.id,
+      dpr: window.devicePixelRatio || 1,
+    });
+    if (!res || !res.ok) {
+      if (tab && isFileUrl(tab.url)) {
+        if (fileAccessSection) fileAccessSection.style.display = 'block';
+        showScanMessage(scanCtx.els, 'Browser blocked file:// access — click "Enable File Access" or "Open File Scanner".', true, label);
+      } else {
+        showScanMessage(scanCtx.els, 'Could not capture this browser page — try File Scanner.', true, label);
+      }
+      return;
+    }
+    const qrs = Array.isArray(res.qrs) ? res.qrs : [];
+    if (qrs.length === 0) {
+      showScanMessage(scanCtx.els, 'No QR found in visible view — try Snip to select closely.', true, label);
+      return;
+    }
+    const payloads = qrs.map((q) => classifyPayload(q.data, { cleanTracking }));
+    showScanResults(scanCtx.els, payloads, `${label} (${payloads.length})`);
+    for (const q of qrs) {
+      chrome.runtime.sendMessage({ type: 'RECORD_SCAN', raw: q.data, source: src, visited: false });
+    }
+    setTimeout(refreshHistoryFromStorage, 120);
+  } catch (_) {
+    showScanMessage(scanCtx.els, 'Scan unavailable on this tab — try Snip or File.', true, label);
+  } finally {
+    if (triggerBtn) {
+      triggerBtn.disabled = false;
+      triggerBtn.innerHTML = prevHtml;
+    }
+  }
+}
+
+async function triggerActiveTabAction(type) {
+  const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+  const tab = tabs && tabs[0];
+  if (!tab || typeof tab.id !== 'number') return;
+
+  if (type === 'TRIGGER_SPOTLIGHT' && isPdfUrl(tab.url)) {
+    await scanActiveTabInPopup(btnSpotlight, tab);
+    return;
+  }
+
+  if (type === 'TRIGGER_SNIP' && isPdfUrl(tab.url)) {
+    if (isFileUrl(tab.url) && !fileAccessAllowed) {
+      if (fileAccessSection) fileAccessSection.style.display = 'block';
+      chrome.tabs.create({ url: chrome.runtime.getURL('viewer/tab-snip.html') });
+      return;
+    }
+    chrome.tabs.create({ url: `${chrome.runtime.getURL('viewer/tab-snip.html')}?pdf=${encodeURIComponent(tab.url)}` });
+    window.close();
+    return;
+  }
+
+  try {
     await chrome.tabs.sendMessage(tab.id, { type });
     window.close();
   } catch (_) {
-    hintLine.textContent = 'Unavailable on this browser page';
+    if (type === 'TRIGGER_SPOTLIGHT') {
+      await scanActiveTabInPopup(btnSpotlight, tab);
+    } else if (type === 'TRIGGER_SNIP') {
+      const res = await chrome.runtime.sendMessage({ type: 'OPEN_TAB_SNIP', tabId: tab.id }).catch(() => null);
+      if (res && res.ok) {
+        window.close();
+      } else {
+        if (isFileUrl(tab.url) && fileAccessSection) fileAccessSection.style.display = 'block';
+        hintLine.textContent = isFileUrl(tab.url)
+          ? 'Enable "Allow access to file URLs" or use Open File Scanner'
+          : 'Unavailable on this browser page';
+      }
+    }
   }
 }
 
@@ -206,6 +232,21 @@ chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
       const u = new URL(tab.url);
       if (u.protocol === 'http:' || u.protocol === 'https:') currentHost = u.hostname.toLowerCase();
     } catch (_) {}
+
+    const checkFile = isFileUrl(tab.url);
+    const checkPdf = isPdfUrl(tab.url);
+    if (chrome.extension && typeof chrome.extension.isAllowedFileSchemeAccess === 'function') {
+      chrome.extension.isAllowedFileSchemeAccess((allowed) => {
+        fileAccessAllowed = Boolean(allowed);
+        if (checkFile && !allowed) {
+          if (fileAccessSection) fileAccessSection.style.display = 'block';
+        } else if (checkPdf && pdfSection) {
+          pdfSection.style.display = 'block';
+        }
+      });
+    } else if (checkPdf && pdfSection) {
+      pdfSection.style.display = 'block';
+    }
   }
 
   chrome.storage.local.get(
@@ -265,7 +306,40 @@ siteMuteBtn.addEventListener('click', () => {
 
 btnSpotlight.addEventListener('click', () => triggerActiveTabAction('TRIGGER_SPOTLIGHT'));
 btnSnip.addEventListener('click', () => triggerActiveTabAction('TRIGGER_SNIP'));
-btnPaste.addEventListener('click', readClipboardImage);
+btnPaste.addEventListener('click', () => readClipboardImage(scanCtx));
+if (btnScanPdfNow) {
+  btnScanPdfNow.addEventListener('click', async () => {
+    const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (tabs && tabs[0]) await scanActiveTabInPopup(btnScanPdfNow, tabs[0]);
+  });
+}
+if (btnEnableFileAccess) {
+  btnEnableFileAccess.addEventListener('click', () => {
+    chrome.tabs.create({ url: `chrome://extensions/?id=${chrome.runtime.id}` });
+  });
+}
+if (btnOpenSnipPage) {
+  btnOpenSnipPage.addEventListener('click', () => {
+    chrome.tabs.create({ url: chrome.runtime.getURL('viewer/tab-snip.html') });
+  });
+}
+if (btnPickFile) {
+  btnPickFile.addEventListener('click', () => {
+    chrome.tabs.create({ url: chrome.runtime.getURL('viewer/tab-snip.html') });
+  });
+}
+
+document.body.addEventListener('dragover', (e) => {
+  e.preventDefault();
+  document.body.classList.add('drag-over');
+});
+document.body.addEventListener('dragleave', () => document.body.classList.remove('drag-over'));
+document.body.addEventListener('drop', (e) => {
+  e.preventDefault();
+  document.body.classList.remove('drag-over');
+  const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if (file) decodeImageBlob(file, 'context', scanCtx);
+});
 
 document.addEventListener('paste', (e) => {
   const items = e.clipboardData && e.clipboardData.items;
@@ -274,7 +348,7 @@ document.addEventListener('paste', (e) => {
     if (item.type && item.type.startsWith('image/')) {
       e.preventDefault();
       const file = item.getAsFile();
-      if (file) decodeImageBlob(file);
+      if (file) decodeImageBlob(file, 'paste', scanCtx);
       return;
     }
   }

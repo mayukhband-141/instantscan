@@ -1,11 +1,19 @@
 'use strict';
 
-importScripts('../../vendor/jsQR.js', '../shared/payload.js', '../shared/history.js', '../shared/qr-decode.js', '../shared/url-dl-model.js', './security-analyzer.js');
+importScripts('../../vendor/jsQR.js', '../shared/payload.js', '../shared/history.js', '../shared/qr-decode.js', '../shared/url-dl-model.js', './security-analyzer.js', './tab-capture.js');
 
 const { classifyPayload } = self.InstantScanPayload;
 const { mergeHistoryEntry, MAX_HISTORY } = self.InstantScanHistory;
-const { decodeQRsAsync, scanViewportGrid } = self.InstantScanDecode;
+const { decodeQRsAsync } = self.InstantScanDecode;
 const { analyzeUrlSecurity } = self.InstantScanSecurity;
+const {
+  captureTabBitmap,
+  handleScanVisibleTab,
+  handleScanViewportAll,
+  handleOpenTabSnip,
+  handleGetSnipCapture,
+  handleCommand,
+} = self.InstantScanCapture;
 
 const DEFAULT_SETTINGS = {
   enabled: true,
@@ -98,64 +106,6 @@ async function handleScanImageUrl(msg) {
       mayHaveAlpha: !mime.includes('jpeg') && !mime.includes('jpg'),
     });
     return { ok: true, width: bitmap.width, height: bitmap.height, qrs };
-  } finally {
-    bitmap.close();
-  }
-}
-
-async function captureTabBitmap(tab) {
-  if (!tab || typeof tab.windowId !== 'number') throw new Error('no_tab');
-  const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
-  const blob = await (await fetch(dataUrl)).blob();
-  return createImageBitmap(blob);
-}
-
-async function handleScanVisibleTab(msg, sender) {
-  const rect = msg.rect;
-  const dpr = Math.max(0.5, Number(msg.dpr) || 1);
-  if (!rect || rect.width < 12 || rect.height < 12) return { ok: false, error: 'bad_rect' };
-
-  const bitmap = await captureTabBitmap(sender && sender.tab);
-  try {
-    const sx = Math.max(0, Math.floor(rect.left * dpr));
-    const sy = Math.max(0, Math.floor(rect.top * dpr));
-    const ex = Math.min(bitmap.width, Math.ceil((rect.left + rect.width) * dpr));
-    const ey = Math.min(bitmap.height, Math.ceil((rect.top + rect.height) * dpr));
-    const sw = ex - sx, sh = ey - sy;
-    if (sw < 16 || sh < 16) return { ok: false, error: 'out_of_viewport' };
-
-    const cropCanvas = new OffscreenCanvas(sw, sh);
-    cropCanvas.getContext('2d', { willReadFrequently: true }).drawImage(bitmap, sx, sy, sw, sh, 0, 0, sw, sh);
-
-    const qrs = await decodeQRsAsync(cropCanvas, sw, sh, {
-      cursorX: typeof msg.cursorX === 'number' ? msg.cursorX * dpr - sx : undefined,
-      cursorY: typeof msg.cursorY === 'number' ? msg.cursorY * dpr - sy : undefined,
-      mayHaveAlpha: false,
-    });
-    return { ok: true, viewportOffset: { x: sx / dpr, y: sy / dpr }, dpr, qrs };
-  } finally {
-    bitmap.close();
-  }
-}
-
-async function handleScanViewportAll(msg, sender) {
-  const dpr = Math.max(0.5, Number(msg.dpr) || 1);
-  const bitmap = await captureTabBitmap(sender && sender.tab);
-  try {
-    const qrs = await scanViewportGrid(bitmap, bitmap.width, bitmap.height);
-    const scalePt = (p) => ({ x: p.x / dpr, y: p.y / dpr });
-    return {
-      ok: true, dpr,
-      qrs: qrs.map((q) => ({
-        data: q.data,
-        corners: {
-          topLeft: scalePt(q.corners.topLeft),
-          topRight: scalePt(q.corners.topRight),
-          bottomRight: scalePt(q.corners.bottomRight),
-          bottomLeft: scalePt(q.corners.bottomLeft),
-        },
-      })),
-    };
   } finally {
     bitmap.close();
   }
@@ -425,6 +375,12 @@ if (chrome.contextMenus) {
   });
 }
 
+if (chrome.commands) {
+  chrome.commands.onCommand.addListener((command) => {
+    handleCommand(command).catch(() => {});
+  });
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || typeof msg.type !== 'string') return false;
 
@@ -432,6 +388,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     SCAN_IMAGE_URL: () => handleScanImageUrl(msg),
     SCAN_VISIBLE_TAB: () => handleScanVisibleTab(msg, sender),
     SCAN_VIEWPORT_ALL: () => handleScanViewportAll(msg, sender),
+    OPEN_TAB_SNIP: () => handleOpenTabSnip(msg),
+    GET_SNIP_CAPTURE: async () => handleGetSnipCapture(),
     RESOLVE_SHORT_URL: () => handleResolveShortUrl(msg),
     GET_FAVICON: () => handleGetFavicon(msg),
     OPEN_QR_LINK: () => handleOpenLink(msg, sender),
