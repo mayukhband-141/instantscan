@@ -23,7 +23,10 @@ A lightweight Manifest V3 browser extension that works like Google Lens for QR c
   - `Alt+S`: Drag-select any region on the page to scan it.
   - **Paste QR (`Ctrl+V` in popup)**: Decode screenshots copied via `Win+Shift+S` or clipboard from anywhere.
   - **Right-click image**: `Scan QR code in image` context menu fallback.
-- **Send Tab to Phone & Popup Controls**: Generate a scannable PNG QR for the current tab or custom text inside the popup, per-site pause (`Paused on site`), New Tab / Same Tab preference, and recent scan history.
+- **On-Screen PDF QR HUD**:
+  - **Small PDFs (`<= 3` pages)**: Automatically renders pages in an MV3 offscreen document via bundled `pdf.js` and surfaces clickable QR result cards (`Open ↗`, `Preview`, `Copy`, safety badge) right over Chrome's PDF viewer — without opening the popup.
+  - **Large PDFs (`> 3` pages)**: Displays a subtle bottom-right `PDF · <N>p · Scan PDF · Snip` corner pill to avoid auto-rendering huge documents unless requested.
+- **Send Tab to Phone & Popup Controls**: Generate a scannable PNG QR for the current tab or custom text inside the popup, per-site pause (`Paused on site`), New Tab / Same Tab preference, and recent scan/visited QR history.
 
 ## Install (Load Unpacked)
 
@@ -36,7 +39,7 @@ No build step is required.
 2. Open `chrome://extensions` (or `edge://extensions`) in a Chromium browser.
 3. Enable **Developer mode**.
 4. Click **Load unpacked** and select the unzipped / cloned `instantscan` folder.
-5. *(Optional)* Toggle **Allow access to file URLs** on the InstantScan card if you want hover scanning on local `file://` pages/images. For Chrome's built-in PDF viewer (where content scripts cannot inject), screenshot the QR (`Win+Shift+S`) and press `Ctrl+V` inside the popup.
+5. *(Optional)* Toggle **Allow access to file URLs** on the InstantScan card in `chrome://extensions` if you want automatic on-screen scanning on local `file://` PDFs and images (`http://` and `https://` PDFs work automatically without changing any setting).
 
 ## Shortcuts
 
