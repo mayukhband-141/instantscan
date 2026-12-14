@@ -56,18 +56,28 @@
     }
   }
 
+  const SMALL_PDF_MAX_PAGES = 3;
+
   async function scanPdfSource(source, opts) {
     if (!scanViewportGrid) throw new Error('missing_qr_decode');
     const maxPages = (opts && opts.maxPages) || 10;
+    const autoMaxPages = opts && typeof opts.autoMaxPages === 'number' ? opts.autoMaxPages : 0;
     const onProgress = opts && opts.onProgress;
     const pdfDoc = await loadPdfDocument(source);
-    const total = Math.min(pdfDoc.numPages || 1, maxPages);
+    const numPages = pdfDoc.numPages || 1;
+
+    if (autoMaxPages > 0 && numPages > autoMaxPages) {
+      try { await pdfDoc.destroy(); } catch (_) {}
+      return { ok: true, isLarge: true, numPages, scannedPages: 0, qrs: [] };
+    }
+
+    const total = Math.min(numPages, maxPages);
     const found = [];
     const seen = new Set();
 
     try {
       for (let p = 1; p <= total; p++) {
-        if (onProgress) onProgress(p, pdfDoc.numPages || total);
+        if (onProgress) onProgress(p, numPages);
         const canvas = await renderPdfPageCanvas(pdfDoc, p);
         const hits = await scanViewportGrid(canvas, canvas.width, canvas.height);
         for (const hit of hits) {
@@ -77,15 +87,17 @@
           }
         }
       }
-      return { numPages: pdfDoc.numPages || 1, scannedPages: total, qrs: found };
+      return { ok: true, isLarge: false, numPages, scannedPages: total, qrs: found };
     } finally {
       try { await pdfDoc.destroy(); } catch (_) {}
     }
   }
 
   root.InstantScanPdf = {
+    SMALL_PDF_MAX_PAGES,
     loadPdfDocument,
     renderPdfPageCanvas,
     scanPdfSource,
   };
+  if (typeof module === 'object' && module.exports) module.exports = root.InstantScanPdf;
 })(typeof self !== 'undefined' ? self : globalThis);

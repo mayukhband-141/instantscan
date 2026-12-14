@@ -2,6 +2,10 @@
   'use strict';
 
   const { decodeQRsAsync, scanViewportGrid } = root.InstantScanDecode || {};
+  const OFFSCREEN_PATH = 'offscreen/pdf-offscreen.html';
+  const PDF_CACHE_TTL_MS = 5 * 60 * 1000;
+  const pdfScanCache = new Map();
+  let offscreenCreating = null;
   let pendingSnip = null;
 
   async function getActiveTab(tabId) {
@@ -134,12 +138,66 @@
     }
   }
 
+  async function ensureOffscreenPdfDoc() {
+    if (!chrome.offscreen) throw new Error('offscreen_unsupported');
+    const url = chrome.runtime.getURL(OFFSCREEN_PATH);
+    if (typeof chrome.runtime.getContexts === 'function') {
+      const existing = await chrome.runtime.getContexts({
+        contextTypes: ['OFFSCREEN_DOCUMENT'],
+        documentUrls: [url],
+      });
+      if (existing.length > 0) return;
+    }
+    if (offscreenCreating) {
+      await offscreenCreating;
+      return;
+    }
+    offscreenCreating = chrome.offscreen.createDocument({
+      url: OFFSCREEN_PATH,
+      reasons: ['WORKERS'],
+      justification: 'Render PDF pages at high DPI to decode embedded QR codes.',
+    });
+    try {
+      await offscreenCreating;
+    } finally {
+      offscreenCreating = null;
+    }
+  }
+
+  async function handleScanPdfTab(msg, sender) {
+    const pdfUrl = String((msg && msg.url) || (sender && sender.tab && sender.tab.url) || '').trim();
+    if (!/^(https?|file):\/\//i.test(pdfUrl)) return { ok: false, error: 'unsupported_url' };
+    const mode = msg && msg.mode === 'manual' ? 'manual' : 'auto';
+
+    const cachedFull = pdfScanCache.get(`manual:${pdfUrl}`);
+    if (cachedFull && Date.now() - cachedFull.ts < PDF_CACHE_TTL_MS) return cachedFull.data;
+    if (mode === 'auto') {
+      const cachedAuto = pdfScanCache.get(`auto:${pdfUrl}`);
+      if (cachedAuto && Date.now() - cachedAuto.ts < PDF_CACHE_TTL_MS) return cachedAuto.data;
+    }
+
+    await ensureOffscreenPdfDoc();
+    const res = await chrome.runtime.sendMessage({
+      target: 'offscreen',
+      type: 'OFFSCREEN_SCAN_PDF',
+      url: pdfUrl,
+      mode,
+    });
+    if (res && res.ok) {
+      if (pdfScanCache.size >= 40) pdfScanCache.clear();
+      const cacheKey = `${res.isLarge ? 'auto' : 'manual'}:${pdfUrl}`;
+      pdfScanCache.set(cacheKey, { ts: Date.now(), data: res });
+    }
+    return res || { ok: false, error: 'offscreen_no_response' };
+  }
+
   root.InstantScanCapture = {
     captureTabBitmap,
     handleScanVisibleTab,
     handleScanViewportAll,
     handleOpenTabSnip,
     handleGetSnipCapture,
+    handleScanPdfTab,
     handleCommand,
   };
 })(typeof self !== 'undefined' ? self : globalThis);

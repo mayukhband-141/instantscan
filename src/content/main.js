@@ -11,6 +11,7 @@
   const { ensureUI, getUI, showToast, withCleanScreenshot, copyPayloadValue, applyPayloadToPill, maybeResolveShortener, maybeAnalyzeSecurity, activatePayload, openHeadlessPayload } = window.InstantScanUI || {};
   const { createModesController } = window.InstantScanModes || {};
   const linkHover = window.InstantScanLinkHover || null;
+  const pdfHud = window.InstantScanPdfHud || null;
 
   if (!classifyPayload || !cornersBounds || !findCandidatesAt || !ensureUI || !createModesController) return;
 
@@ -108,7 +109,19 @@
     if (!isSiteEnabled()) {
       clearOverlay(true);
       if (linkHover) linkHover.hideLinkOverlay();
-    } else if (activeState) renderActiveOverlay();
+      if (pdfHud) pdfHud.setEnabled(false);
+    } else {
+      if (activeState) renderActiveOverlay();
+      if (pdfHud) pdfHud.setEnabled(true);
+    }
+  }
+
+  if (IS_TOP_FRAME && document.contentType === 'application/pdf' && pdfHud) {
+    pdfHud.initPdfHud({
+      isEnabled: isSiteEnabled,
+      onSnip: () => modes.enterSnipMode(),
+      onSpotlight: () => modes.enterSpotlightMode(),
+    });
   }
 
   if (chrome.runtime?.id) {

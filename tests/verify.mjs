@@ -9,7 +9,10 @@ const { classifyPayload, isPrivateOrLocalHost } = payloadMod;
 const historyMod = require('../src/shared/history.js');
 globalThis.InstantScanHistory = historyMod;
 const { mergeHistoryEntry, filterHistory, formatRelativeTime, isEntryVisited } = historyMod;
-const { cornersBounds } = require('../src/shared/qr-decode.js');
+const decodeMod = require('../src/shared/qr-decode.js');
+globalThis.InstantScanDecode = decodeMod;
+const { cornersBounds } = decodeMod;
+const { SMALL_PDF_MAX_PAGES, loadPdfDocument, renderPdfPageCanvas, scanPdfSource } = require('../src/shared/pdf-scan.js');
 const dlMod = require('../src/shared/url-dl-model.js');
 const { scoreUrlWithDL, getRegistrableDomain } = dlMod;
 globalThis.InstantScanDL = dlMod;
@@ -212,5 +215,10 @@ assert.equal(hist[0].scanCount, 2);
 assert.equal(formatRelativeTime(10000, 20000), 'Just now');
 assert.equal(formatRelativeTime(10000, 310000), '5m ago');
 assert.equal(formatRelativeTime(0, 7200000), '2h ago');
+
+assert.equal(SMALL_PDF_MAX_PAGES, 3);
+assert.equal(typeof loadPdfDocument, 'function');
+assert.equal(typeof renderPdfPageCanvas, 'function');
+assert.equal(typeof scanPdfSource, 'function');
 
 console.log('verify.mjs: all assertions passed');

@@ -169,7 +169,10 @@
       handlers.onCloseSpotlight();
     });
 
-    (document.documentElement || document.body).appendChild(host);
+    const container = document.contentType === 'application/pdf' && document.body
+      ? document.body
+      : (document.documentElement || document.body);
+    container.appendChild(host);
     ui = {
       host, shadow, root: rootEl, svg, poly, brackets, hitPoly, pillRefs,
       spotlight, spotItemsLayer, spotHud, snip, snipBox, toast,

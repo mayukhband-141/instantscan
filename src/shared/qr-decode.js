@@ -88,6 +88,17 @@
 
     for (let i = 0; i < maxResults; i++) {
       const imgData = ctx.getImageData(0, 0, w, h);
+      if (i === 0) {
+        const d = imgData.data;
+        let minL = 255, maxL = 0;
+        for (let p = 0; p < d.length; p += 32) {
+          const lum = (d[p] * 77 + d[p + 1] * 150 + d[p + 2] * 29) >> 8;
+          if (lum < minL) minL = lum;
+          if (lum > maxL) maxL = lum;
+          if (maxL - minL >= 18) break;
+        }
+        if (maxL - minL < 18) break;
+      }
       const hit = qrFn(imgData.data, w, h, { inversionAttempts: 'attemptBoth' });
       if (!hit || !hit.data) break;
 

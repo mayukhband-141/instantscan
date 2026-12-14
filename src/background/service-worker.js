@@ -12,6 +12,7 @@ const {
   handleScanViewportAll,
   handleOpenTabSnip,
   handleGetSnipCapture,
+  handleScanPdfTab,
   handleCommand,
 } = self.InstantScanCapture;
 
@@ -382,7 +383,7 @@ if (chrome.commands) {
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (!msg || typeof msg.type !== 'string') return false;
+  if (!msg || typeof msg.type !== 'string' || msg.target === 'offscreen') return false;
 
   const handlers = {
     SCAN_IMAGE_URL: () => handleScanImageUrl(msg),
@@ -390,6 +391,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     SCAN_VIEWPORT_ALL: () => handleScanViewportAll(msg, sender),
     OPEN_TAB_SNIP: () => handleOpenTabSnip(msg),
     GET_SNIP_CAPTURE: async () => handleGetSnipCapture(),
+    SCAN_PDF_TAB: async () => {
+      const res = await handleScanPdfTab(msg, sender);
+      if (res && res.ok && Array.isArray(res.qrs) && res.qrs.length > 0) {
+        const cleanTracking = await getCleanSetting();
+        for (const q of res.qrs) {
+          if (q && q.data) await appendScanHistory(classifyPayload(q.data, { cleanTracking }), { visited: false, source: 'pdf' });
+        }
+      }
+      return res;
+    },
     RESOLVE_SHORT_URL: () => handleResolveShortUrl(msg),
     GET_FAVICON: () => handleGetFavicon(msg),
     OPEN_QR_LINK: () => handleOpenLink(msg, sender),
